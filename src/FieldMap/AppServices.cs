@@ -87,7 +87,7 @@ public static class AppServices
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size
             };
             var ui = SynchronizationContext.Current;
-            void Queue(object? s, FileSystemEventArgs e) => ui?.Post(_ => { _repeaterReload.Stop(); _repeaterReload.Start(); }, null);
+            void Queue(object? s, FileSystemEventArgs e) => ui?.Post(_ => { _repeaterReload?.Stop(); _repeaterReload?.Start(); }, null);
             _repeaterWatcher.Changed += Queue;
             _repeaterWatcher.Created += Queue;
             _repeaterWatcher.Renamed += (s, e) => Queue(s, e);

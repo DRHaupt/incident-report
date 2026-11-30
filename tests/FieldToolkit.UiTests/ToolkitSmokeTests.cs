@@ -264,7 +264,7 @@ public class ToolkitSmokeTests
         }
         AppServices.Windows.Arrange(ArrangeMode.Grid);
         Pump(100);
-        Assert.Equal(9, AppServices.Windows.Windows.Count);
+        Assert.Equal(10, AppServices.Windows.Windows.Count); // one Radio window per tab, Repeaters included
 
         // Leave the runner's data folder tidy.
         AppServices.ChecklistRuns.Items.Remove(run);
