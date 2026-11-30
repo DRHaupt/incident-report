@@ -5,6 +5,8 @@ using FieldToolkit.Core.Radio;
 using Shared.Core.Radio;
 using FieldToolkit.Framework;
 using FieldToolkit.UI;
+using FieldToolkit.Tools.Location;
+using FieldMap.Core.Radio;
 using Shared;
 using Shared.UI;
 
@@ -18,22 +20,22 @@ public sealed class RadioWindow : ToolWindow
 {
     public const string ToolId = "radio";
 
-    private enum Tab { Phonetic, Phrases, Channels, CallSigns, Log }
+    private enum Tab { Phonetic, Phrases, Channels, Repeaters, CallSigns, Log }
 
-    private static readonly string[] TabNames = { "Phonetic", "Phrases", "Channels", "Call signs", "Log" };
+    private static readonly string[] TabNames = { "Phonetic", "Phrases", "Channels", "Repeaters", "Call signs", "Log" };
 
-    private readonly Button[] _tabs = new Button[5];
+    private readonly Button[] _tabs = new Button[6];
     private readonly Panel _content = new() { Dock = DockStyle.Fill };
     private Tab _tab;
 
     public RadioWindow(string? state) : base(ToolRegistry.Find(ToolId)!)
     {
-        var tabs = new TableLayoutPanel { Dock = DockStyle.Top, Height = 58, ColumnCount = 5, RowCount = 1, Padding = new Padding(8, 6, 8, 2) };
+        var tabs = new TableLayoutPanel { Dock = DockStyle.Top, Height = 58, ColumnCount = _tabs.Length, RowCount = 1, Padding = new Padding(8, 6, 8, 2) };
         tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i < _tabs.Length; i++)
         {
             var tab = (Tab)i;
-            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / _tabs.Length));
             _tabs[i] = Ui.Button(TabNames[i], ButtonStyle.Secondary, () => ShowTab(tab));
             _tabs[i].Dock = DockStyle.Fill;
             _tabs[i].Margin = new Padding(2, 0, 2, 0);
@@ -41,7 +43,11 @@ public sealed class RadioWindow : ToolWindow
         }
         Body.Controls.Add(_content);
         Body.Controls.Add(tabs);
-        FormClosed += (_, _) => AppServices.RadioLog.Changed -= OnLogChanged;
+        FormClosed += (_, _) =>
+        {
+            AppServices.RadioLog.Changed -= OnLogChanged;
+            AppServices.Repeaters.Changed -= OnRepeatersChanged;
+        };
         ShowTab(Enum.TryParse<Tab>(state, out var t) ? t : Tab.Phonetic);
     }
 
@@ -50,6 +56,7 @@ public sealed class RadioWindow : ToolWindow
     private void ShowTab(Tab tab)
     {
         AppServices.RadioLog.Changed -= OnLogChanged;
+        AppServices.Repeaters.Changed -= OnRepeatersChanged;
         _tab = tab;
         for (var i = 0; i < _tabs.Length; i++)
             Ui.SetSelected(_tabs[i], i == (int)tab);
@@ -63,6 +70,7 @@ public sealed class RadioWindow : ToolWindow
             case Tab.Phonetic: BuildPhonetic(); break;
             case Tab.Phrases: BuildPhrases(); break;
             case Tab.Channels: BuildGrid(AppServices.Channels, "Channel plan", new[] { ("Channel", "Ch", 60), ("Name", "Name", 140), ("RxFrequency", "RX MHz", 100), ("TxFrequency", "TX MHz", 100), ("Tone", "CTCSS/DCS", 90), ("Use", "Use", 160), ("Notes", "Notes", 200) }); break;
+            case Tab.Repeaters: BuildRepeaters(); break;
             case Tab.CallSigns: BuildGrid(AppServices.CallSigns, "Call signs", new[] { ("Sign", "Call sign", 110), ("Who", "Who / role", 170), ("Location", "Location / vehicle", 150), ("Channel", "Channel", 80), ("Phone", "Phone", 120), ("Notes", "Notes", 200) }); break;
             default: BuildLog(); break;
         }
@@ -400,6 +408,165 @@ public sealed class RadioWindow : ToolWindow
             BeginInvoke(() => { if (!c.IsDisposed) c.Focus(); });
         else
             Shown += (_, _) => { if (!c.IsDisposed) c.Focus(); };
+    }
+
+    // ------------------------------------------------------------------ repeaters (shared with Field Map)
+
+    private string _repeaterFilter = "";
+    private string? _repeaterSelected;
+    private Action? _refreshRepeaters;
+
+    private void OnRepeatersChanged(object? sender, EventArgs e)
+    {
+        if (!IsDisposed)
+            BeginInvoke(() => _refreshRepeaters?.Invoke());
+    }
+
+    /// <summary>
+    /// The repeaters Field Map knows (imported from RepeaterBook, club lists, ISED, or entered), nearest first when
+    /// there's a GPS fix, with a big dial-in card for the one selected: what to set on the radio by hand.
+    /// </summary>
+    private void BuildRepeaters()
+    {
+        var bar = new TableLayoutPanel { Dock = DockStyle.Top, Height = 60, ColumnCount = 3, RowCount = 1, Padding = new Padding(8, 6, 8, 2) };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        var search = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, PlaceholderText = "Search call sign, town or frequency", Text = _repeaterFilter }.Styled(FontRole.Large);
+        bar.Controls.Add(search, 0, 0);
+        var import = Ui.Button("Import file…", ButtonStyle.Secondary, ImportRepeaters);
+        import.Dock = DockStyle.Fill;
+        import.Margin = new Padding(6, 0, 0, 0);
+        bar.Controls.Add(import, 1, 0);
+        var map = Ui.Button("Show on map", ButtonStyle.Secondary, () =>
+        {
+            if (_repeaterSelected != null && AppServices.Repeaters.Find(_repeaterSelected) is { } r)
+                MessageBox.Show(this, FieldMapLink.OpenInMap($"{r.Label} {r.OutputMHz.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}", r.Lat, r.Lon, r.Name), Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+        });
+        map.Dock = DockStyle.Fill;
+        map.Margin = new Padding(6, 0, 0, 0);
+        bar.Controls.Add(map, 2, 0);
+
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(8, 4, 8, 8) };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
+        body.Controls.Add(list, 0, 0);
+        var card = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(14, 4, 8, 8) };
+        body.Controls.Add(card, 1, 0);
+
+        void ShowCard(Repeater? r)
+        {
+            card.SuspendLayout();
+            foreach (Control c in card.Controls.Cast<Control>().ToList())
+                c.Dispose();
+            card.Controls.Clear();
+            Label L(string text, FontRole role, Color? color = null) =>
+                new Label { Text = text, AutoSize = true, MaximumSize = new Size(Math.Max(200, card.ClientSize.Width - 30), 0), Margin = new Padding(0, 0, 0, 6), ForeColor = color ?? Brand.Navy }.Styled(role);
+            if (r == null)
+            {
+                card.Controls.Add(L(AppServices.Repeaters.All.Count == 0
+                    ? "No repeaters yet. Import a list here or in Field Map (Repeaters → Import): download British Columbia and Alberta from repeaterbook.com " +
+                      "with your account (JSON or CSV export), or use a club list. Lists without coordinates import in Field Map, which places them by town."
+                    : "Choose a repeater to see what to set on the radio.", FontRole.Normal, Brand.Muted));
+            }
+            else
+            {
+                card.Controls.Add(L(r.Label + (r.Name.Length > 0 && r.Name != r.Label ? " – " + r.Name : ""), FontRole.Heading));
+                foreach (var (text, main) in r.DialIn())
+                    card.Controls.Add(L(text, main ? FontRole.Display : FontRole.Large, main ? Brand.Navy : null));
+                var where = $"{r.Lat.ToString("0.00000", System.Globalization.CultureInfo.InvariantCulture)}, {r.Lon.ToString("0.00000", System.Globalization.CultureInfo.InvariantCulture)} · {CoordinateFormat.Mgrs(r.Lat, r.Lon)}";
+                if (AppServices.Location.Fix is { } fix)
+                    where += $" · {GeoMath.Distance(fix.Latitude, fix.Longitude, r.Lat, r.Lon) / 1000:0.#} km from here";
+                card.Controls.Add(L(where, FontRole.Normal));
+                card.Controls.Add(L(Repeater.SourceLabel(r.Source) + (r.Owner.Length > 0 ? " · " + r.Owner : "") + (r.Notes.Length > 0 ? " · " + r.Notes : ""), FontRole.Normal, Brand.Muted));
+                var copy = Ui.Button("Copy details", ButtonStyle.Primary, () => CopyText(
+                    $"{r.Label}{(r.Name.Length > 0 && r.Name != r.Label ? " – " + r.Name : "")}\r\n" + string.Join("\r\n", r.DialIn().Select(x => x.Text)) + "\r\n" + where,
+                    $"{r.Label} copied."));
+                copy.Width = 200;
+                card.Controls.Add(copy);
+            }
+            UiMode.Apply(card);
+            card.ResumeLayout(true);
+        }
+
+        void Refresh()
+        {
+            var words = _repeaterFilter.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var fix = AppServices.Location.Fix;
+            double Dist(Repeater r) => fix == null ? 0 : GeoMath.Distance(fix.Latitude, fix.Longitude, r.Lat, r.Lon);
+            var items = AppServices.Repeaters.All
+                .Where(r => words.All(w => $"{r.CallSign} {r.Name} {r.Owner} {r.OutputMHz.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)} {r.Mode}".ToLowerInvariant().Contains(w)))
+                .OrderBy(r => fix == null ? 0 : Dist(r)).ThenBy(r => r.Label, StringComparer.OrdinalIgnoreCase)
+                .Take(500)
+                .Select(r => new RepeaterItem(r, fix == null ? null : Dist(r) / 1000))
+                .ToList();
+            list.BeginUpdate();
+            list.Items.Clear();
+            list.Items.AddRange(items.Cast<object>().ToArray());
+            list.EndUpdate();
+            var keep = items.FindIndex(i => i.Repeater.Id == _repeaterSelected);
+            if (keep >= 0)
+                list.SelectedIndex = keep;
+            else
+                ShowCard(null);
+        }
+
+        list.SelectedIndexChanged += (_, _) =>
+        {
+            var r = (list.SelectedItem as RepeaterItem)?.Repeater;
+            _repeaterSelected = r?.Id;
+            ShowCard(r);
+        };
+        var typing = new System.Windows.Forms.Timer { Interval = 250 };
+        typing.Tick += (_, _) => { typing.Stop(); _repeaterFilter = search.Text.Trim(); Refresh(); };
+        search.TextChanged += (_, _) => { typing.Stop(); typing.Start(); };
+        search.Disposed += (_, _) => typing.Dispose();
+
+        _content.Controls.Add(body);
+        _content.Controls.Add(bar);
+        _refreshRepeaters = Refresh;
+        AppServices.Repeaters.Changed += OnRepeatersChanged;
+        Refresh();
+    }
+
+    private sealed record RepeaterItem(Repeater Repeater, double? Km)
+    {
+        public override string ToString()
+        {
+            var r = Repeater;
+            var tone = r.Tone.Length > 0 ? " " + r.Tone.Replace("CTCSS ", "T") : "";
+            var shift = r.OffsetMHz is { } o && Math.Abs(o) > 0.0001 ? (o > 0 ? " +" : " −") : "";
+            return $"{r.Label}  {r.OutputMHz.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}{shift}{tone}" +
+                   (Km is { } km ? $"  · {km:0} km" : "") + (r.Name.Length > 0 && r.Name != r.Label ? $"  · {r.Name}" : "");
+        }
+    }
+
+    private void ImportRepeaters()
+    {
+        using var d = new OpenFileDialog
+        {
+            Title = "Repeater list (RepeaterBook export, club list or ISED data)",
+            Filter = "Repeater lists (*.json;*.csv;*.txt)|*.json;*.csv;*.txt|All files (*.*)|*.*"
+        };
+        if (d.ShowDialog(this) != DialogResult.OK)
+            return;
+        var warnings = new List<string>();
+        try
+        {
+            var json = d.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+            var list = json ? RepeaterImport.ReadRepeaterBookJson(d.FileName, warnings) : RepeaterImport.ReadCsv(d.FileName, null, warnings);
+            var source = json || Path.GetFileName(d.FileName).Contains("repeaterbook", StringComparison.OrdinalIgnoreCase) ? RepeaterSource.RepeaterBook : RepeaterSource.Amateur;
+            var n = AppServices.Repeaters.ReplaceImport(source, Path.GetFileName(d.FileName), list);
+            MessageBox.Show(this, $"{n:N0} repeaters imported from {Path.GetFileName(d.FileName)}. Field Map shows them too." +
+                                  (warnings.Count > 0 ? $"\n\n{warnings.Count} note(s), e.g.: {warnings[0]}" : ""), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show(this, "The file could not be imported: " + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void CopyText(string text, string confirmation)

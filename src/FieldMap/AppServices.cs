@@ -33,6 +33,9 @@ public static class AppServices
     public static Core.Overlays.OverlayLibrary Overlays { get; private set; } = null!;
     public static Core.Radio.RepeaterStore Repeaters { get; private set; } = null!;
     public static CoverageService Coverage { get; } = new();
+    public static RepeaterRangeService RepeaterRanges { get; private set; } = null!;
+    private static FileSystemWatcher? _repeaterWatcher;
+    private static System.Windows.Forms.Timer? _repeaterReload;
     public static RegionCatalog Catalog { get; private set; } = new();
 
     /// <summary>Problems found at start-up (data folder unavailable, damaged data) to show once.</summary>
@@ -68,6 +71,33 @@ public static class AppServices
     public static event EventHandler<ExchangeMessage>? PointReceived;
 
     public static Action ShowLauncher { get; set; } = () => { };
+
+    private static void WatchRepeaterFile()
+    {
+        try
+        {
+            _repeaterReload = new System.Windows.Forms.Timer { Interval = 600 };
+            _repeaterReload.Tick += (_, _) =>
+            {
+                _repeaterReload.Stop();
+                Repeaters.Reload();
+            };
+            _repeaterWatcher = new FileSystemWatcher(MapSettings.AppFolder, "repeaters.json")
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size
+            };
+            var ui = SynchronizationContext.Current;
+            void Queue(object? s, FileSystemEventArgs e) => ui?.Post(_ => { _repeaterReload.Stop(); _repeaterReload.Start(); }, null);
+            _repeaterWatcher.Changed += Queue;
+            _repeaterWatcher.Created += Queue;
+            _repeaterWatcher.Renamed += (s, e) => Queue(s, e);
+            _repeaterWatcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            // Changes from Field Toolkit then show after a restart.
+        }
+    }
 
     public static void Initialize()
     {
@@ -146,6 +176,12 @@ public static class AppServices
         Repeaters = new Core.Radio.RepeaterStore(Path.Combine(MapSettings.AppFolder, "repeaters.json"));
         if (Repeaters.LoadError != null)
             StartupMessages.Add(Repeaters.LoadError);
+        // Field Toolkit shows and imports the same list: pick up its changes.
+        WatchRepeaterFile();
+        RepeaterRanges = new RepeaterRangeService();
+        Repeaters.Changed += (_, _) => RepeaterRanges.Recompute(Repeaters.All, Data);
+        Data.Changed += (_, _) => RepeaterRanges.Recompute(Repeaters.All, Data);
+        RepeaterRanges.Recompute(Repeaters.All, Data);
 
         Imagery = new ImageryService(Settings, Core.Imagery.ImageryCatalog.LoadOrEmpty(Path.Combine(ContentFolder, "imagery-sources.json")), () => Store.Root);
         Imagery.Apply();

@@ -44,6 +44,10 @@ public static class AppServices
     public static JsonListStore<CallSign> CallSigns { get; private set; } = null!;
     public static JsonListStore<LogEntry> RadioLog { get; private set; } = null!;
 
+    /// <summary>Repeaters: the list Field Map keeps (and imports into), shared through the same file.</summary>
+    public static FieldMap.Core.Radio.RepeaterStore Repeaters { get; private set; } = null!;
+    private static FileSystemWatcher? _repeaterWatcher;
+
     private static RadioReference? _radio;
 
     public static RadioReference Radio => _radio ??= RadioReference.LoadOrEmpty(Path.Combine(ContentFolder, "radio", "reference.json"));
@@ -102,6 +106,9 @@ public static class AppServices
         Channels = new JsonListStore<RadioChannel>(Path.Combine(ToolkitSettings.DataFolder, "radio-channels.json"));
         CallSigns = new JsonListStore<CallSign>(Path.Combine(ToolkitSettings.DataFolder, "radio-callsigns.json"));
         RadioLog = new JsonListStore<LogEntry>(Path.Combine(ToolkitSettings.DataFolder, "radio-log.json"));
+        var repeaterFile = FieldMap.Core.Radio.RepeaterStore.SharedPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        Repeaters = new FieldMap.Core.Radio.RepeaterStore(repeaterFile);
+        WatchRepeaters(repeaterFile);
 
         var exchangeCountdown = 0;
         Clock.Tick += (_, _) =>
@@ -162,5 +169,28 @@ public static class AppServices
             uCount = 5
         };
         FlashWindowEx(ref info);
+    }
+
+    // Field Map imports and edits the repeaters: reload when it saves the file.
+    private static void WatchRepeaters(string file)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(file)!;
+            Directory.CreateDirectory(dir);
+            var ui = SynchronizationContext.Current;
+            var reload = new System.Windows.Forms.Timer { Interval = 600 };
+            reload.Tick += (_, _) => { reload.Stop(); Repeaters.Reload(); };
+            _repeaterWatcher = new FileSystemWatcher(dir, Path.GetFileName(file)) { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
+            void Queue() => ui?.Post(_ => { reload.Stop(); reload.Start(); }, null);
+            _repeaterWatcher.Changed += (_, _) => Queue();
+            _repeaterWatcher.Created += (_, _) => Queue();
+            _repeaterWatcher.Renamed += (_, _) => Queue();
+            _repeaterWatcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            // Changes made in Field Map then show the next time the toolkit starts.
+        }
     }
 }

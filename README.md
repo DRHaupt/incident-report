@@ -387,6 +387,18 @@ perimeters, BC evacuation orders/alerts, ECCC weather alerts.
   land-mobile CSV from ISED's Spectrum Management System downloads; stations with separate transmit and receive
   frequencies inside the map area are kept). Tap one: frequency, offset, tone, mode, owner, site elevation, copy
   for the radio log, directions to the site.
+* **Loading BC and Alberta from RepeaterBook**: sign in at repeaterbook.com with your own account, pick Canada →
+  British Columbia (then Alberta), and use the export (CHIRP CSV or JSON). Import each file in Field Map
+  (*Repeaters… → Import*) or in Field Toolkit (*Radio → Repeaters → Import file…*). Both apps share one list
+  (`%LOCALAPPDATA%\FieldMap\repeaters.json`) and pick up changes straight away. CHIRP files carry no coordinates,
+  so Field Map places each repeater at the centre of its town from the offline places list (marked *position
+  approximate*); import those in Field Map, not the Toolkit.
+* **Dial-in card**: tap a repeater (Field Map) or pick one in *Radio → Repeaters* (Toolkit) for large-type output
+  frequency, transmit frequency and shift, and tone, to key into the radio by hand. The Yaesu FTM-400XDR has no
+  computer frequency control, so the apps don't try to tune it.
+* **Estimated range rings** (Layers → *Estimated repeater range*): a quick circle per repeater for a vehicle radio,
+  from the radio horizon using the site's height above the surrounding terrain (15 m antenna assumed), 3–120 km.
+  Tap a repeater for the full terrain coverage below.
 * **Predicted coverage** (tap a repeater → *Handheld* or *Vehicle radio*): green likely, amber marginal, red
   unlikely, over 25, 50 or 80 km. Worked out on the laptop from the elevation model: free-space or
   ground-reflection loss, diffraction over the main ridge in the path (4/3-earth curvature), against the radio's

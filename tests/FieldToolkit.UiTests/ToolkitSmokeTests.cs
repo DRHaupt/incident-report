@@ -36,6 +36,8 @@ public class ToolkitSmokeTests
         } while (DateTime.UtcNow < until);
     }
 
+    private static IEnumerable<Control> Descendants(Control root) => root.Controls.Cast<Control>().SelectMany(c => Descendants(c).Prepend(c));
+
     private static void RunSta(Action body)
     {
         Exception? error = null;
@@ -234,12 +236,25 @@ public class ToolkitSmokeTests
         AppServices.CallSigns.Save();
         AppServices.RadioLog.Items.Add(new LogEntry { TimeUtc = DateTime.UtcNow, From = "Unit 1", To = "Control", Text = "UI test entry" });
         AppServices.RadioLog.Save();
-        foreach (var tab in new[] { "Phonetic", "Phrases", "Channels", "CallSigns", "Log" })
+        var testRepeater = new FieldMap.Core.Radio.Repeater { CallSign = "VE7UIT", Name = "UI test site", Lat = 50.67, Lon = -120.33, OutputMHz = 146.94, InputMHz = 146.34, Tone = "CTCSS 100.0" };
+        AppServices.Repeaters.Save(testRepeater);
+        foreach (var tab in new[] { "Phonetic", "Phrases", "Channels", "Repeaters", "CallSigns", "Log" })
         {
             var radio = AppServices.Windows.Open(RadioWindow.ToolId, tab)!;
             Pump(100);
             Assert.Equal(tab, radio.SaveState());
+            if (tab == "Repeaters")
+            {
+                // The shared list shows, and choosing one fills the dial-in card.
+                var list = Descendants(radio).OfType<ListBox>().Single();
+                Assert.Contains(list.Items.Cast<object>(), i => i.ToString()!.StartsWith("VE7UIT  146.940 −"));
+                list.SelectedIndex = list.Items.Cast<object>().ToList().FindIndex(i => i.ToString()!.StartsWith("VE7UIT"));
+                Pump(100);
+                Assert.Contains(Descendants(radio).OfType<Label>(), l => l.Text == "146.940");
+                Assert.Contains(Descendants(radio).OfType<Label>(), l => l.Text.StartsWith("Transmit 146.340"));
+            }
         }
+        AppServices.Repeaters.Remove(testRepeater.Id);
 
         foreach (var (touch, theme) in new[] { (true, UiTheme.Daylight), (true, UiTheme.Night), (false, UiTheme.Standard) })
         {

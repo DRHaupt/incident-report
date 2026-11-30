@@ -47,9 +47,11 @@ public sealed class RepeaterPanel : SidePanel
         }
         Title = r.Label;
         AddText(r.Label + (r.Name.Length > 0 && r.Name != r.Label ? " – " + r.Name : ""), FontRole.Heading);
-        AddText(r.FrequencyText + (r.Mode.Length > 0 ? " · " + r.Mode : ""), FontRole.Large);
-        if (r.InputMHz is { } input && Math.Abs(input - r.OutputMHz) > 0.0001)
-            AddText($"Radios transmit on {input:0.000###} MHz.", FontRole.Normal);
+        // Dial-in card: what to set on the radio, big enough to read at arm's length in a vehicle.
+        foreach (var (text, main) in r.DialIn())
+            AddText(text, main ? FontRole.Display : FontRole.Large);
+        if (AppServices.RepeaterRanges.For(r.Id) is { } km)
+            AddText($"Estimated range to a vehicle radio: about {km:0} km (rough guide from the site's height above the land around it).", FontRole.Normal, Brand.Muted);
         AddText($"{Repeater.SourceLabel(r.Source)}" + (r.Owner.Length > 0 ? $" · {r.Owner}" : "") + (r.SourceName.Length > 0 ? $" · {r.SourceName}" : ""), FontRole.Normal, Brand.Muted);
         var terrain = AppServices.Data.TerrainAt(r.Point);
         var ground = terrain?.Elevation(r.Point);
@@ -166,8 +168,10 @@ public sealed class RepeatersPanel : SidePanel
         AddButtons(Btn("My list (CSV)…", ButtonStyle.Secondary, () => Import(RepeaterSource.Amateur)),
                    Btn("RepeaterBook file…", ButtonStyle.Secondary, () => Import(RepeaterSource.RepeaterBook)));
         AddButton("ISED licensed land-mobile file (CSV)…", ButtonStyle.Secondary, () => Import(RepeaterSource.Licensed));
-        AddText("CSV: any columns named like latitude, longitude, output (or frequency), input or offset, tone, call sign, name, mode, antenna height, ERP. " +
-                "RepeaterBook: the JSON export from your own RepeaterBook account (their terms: personal, non-commercial use, no redistribution – check before sharing). " +
+        AddText("RepeaterBook: on repeaterbook.com, list British Columbia (and Alberta) and use its export – JSON, CSV or the CHIRP / RT Systems CSV all work. " +
+                "Lists without coordinates are placed at the centre of the town they name (shown as approximate); rows with no known town are left out. " +
+                "RepeaterBook's terms are personal, non-commercial use and no redistribution: keep the file to yourself. " +
+                "CSV: any columns named like latitude, longitude, output (or frequency), input or offset, tone, call sign, name, mode, antenna height, ERP. " +
                 "ISED: the land-mobile extract from ISED's Spectrum Management System downloads; stations with separate transmit and receive frequencies inside the installed map area are added. " +
                 "Importing the same file again replaces what came from it.", FontRole.Normal, Brand.Muted);
 
@@ -227,6 +231,15 @@ public sealed class RepeatersPanel : SidePanel
         map.SelectRepeater(r.Id, center: false);
     }
 
+    private static Func<string, (GeoPoint Point, string Place)?>? TownLocator()
+    {
+        if (!AppServices.Data.HasData)
+            return null;
+        // Bigger places first so "Prince George" (city) wins over a hamlet of the same name.
+        var places = AppServices.Data.Search.LoadPlaces().OrderBy(p => p.Rank).Select(p => (p.Name, new GeoPoint(p.Lat, p.Lon)));
+        return RepeaterImport.PlaceLocator(places);
+    }
+
     private void Import(RepeaterSource source)
     {
         using var d = new OpenFileDialog
@@ -244,7 +257,8 @@ public sealed class RepeatersPanel : SidePanel
             {
                 RepeaterSource.RepeaterBook when d.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase) => RepeaterImport.ReadRepeaterBookJson(d.FileName, warnings),
                 RepeaterSource.Licensed => RepeaterImport.ReadIsedCsv(d.FileName, area, warnings),
-                _ => RepeaterImport.ReadCsv(d.FileName, warnings)
+                // Lists without coordinates (RepeaterBook's CHIRP/RT Systems exports) are placed by town name.
+                _ => RepeaterImport.ReadCsv(d.FileName, TownLocator(), warnings)
             };
             var n = AppServices.Repeaters.ReplaceImport(source, Path.GetFileName(d.FileName), list);
             var note = warnings.Count > 0 ? $"\n\n{warnings.Count} note(s), e.g.: {warnings[0]}" : "";

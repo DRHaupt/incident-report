@@ -38,6 +38,8 @@ public sealed class MapSettings : ILocationSettings
 
     // Radio
     public bool ShowRepeaters { get; set; } = true;
+    /// <summary>Estimated-range rings around repeaters.</summary>
+    public bool ShowRepeaterRanges { get; set; } = true;
     public bool ShowCellCoverage { get; set; }
     public bool ShowCoverage { get; set; } = true;
     public double CoverageRadiusKm { get; set; } = 50;

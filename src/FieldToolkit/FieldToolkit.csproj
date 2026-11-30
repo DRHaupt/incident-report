@@ -40,6 +40,8 @@
     <ProjectReference Include="..\FieldToolkit.Core\FieldToolkit.Core.csproj" />
     <ProjectReference Include="..\Shared.Core\Shared.Core.csproj" />
     <ProjectReference Include="..\Shared.Location\Shared.Location.csproj" />
+    <!-- Repeaters: the same list, importers and dial-in card as Field Map. -->
+    <ProjectReference Include="..\FieldMap.Core\FieldMap.Core.csproj" />
   </ItemGroup>
 
 </Project>

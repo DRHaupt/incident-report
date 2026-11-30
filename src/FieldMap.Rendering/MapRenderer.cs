@@ -51,6 +51,9 @@ public sealed class MapScene
     public IReadOnlyList<Repeater> Repeaters { get; init; } = Array.Empty<Repeater>();
     public string? SelectedRepeater { get; init; }
 
+    /// <summary>Estimated range (km) by repeater id, drawn as rings; null hides them.</summary>
+    public IReadOnlyDictionary<string, double>? RepeaterRanges { get; init; }
+
     /// <summary>Predicted repeater coverage rasters to shade.</summary>
     public IReadOnlyList<CoverageResult> Coverage { get; init; } = Array.Empty<CoverageResult>();
 
@@ -200,6 +203,7 @@ public static class MapRenderer
 
         var occupied = new List<SKRect>();
         DrawLive(canvas, vp, scene);
+        DrawRepeaterRanges(canvas, vp, scene);
         DrawBreadcrumbsAndRoutes(canvas, vp, scene);
         DrawAprsTracks(canvas, vp, scene);
         DrawOverlayLayers(canvas, vp, scene, occupied, result);
@@ -931,6 +935,45 @@ public static class MapRenderer
         RepeaterSource.RepeaterBook => new SKColor(0x00, 0x79, 0x6B),
         _ => new SKColor(0x54, 0x6E, 0x7A)
     };
+
+    // Same rule as the markers: licensed stations only close in, amateur lists from zoom 8, own and event always.
+    private static bool RepeaterShown(Repeater x, Viewport vp, MapScene scene) =>
+        x.Source is RepeaterSource.Own or RepeaterSource.Event || x.Id == scene.SelectedRepeater ||
+        vp.Zoom >= (x.Source == RepeaterSource.Licensed ? 11 : 8);
+
+    /// <summary>Estimated-range rings: a light fill and outline in the repeater's colour; the selected one stronger.</summary>
+    private static void DrawRepeaterRanges(SKCanvas canvas, Viewport vp, MapScene scene)
+    {
+        if (scene.RepeaterRanges is not { Count: > 0 } ranges || scene.Repeaters.Count == 0 || vp.Zoom < 6)
+            return;
+        var st = scene.Style;
+        var view = vp.VisibleBounds().Expand(RepeaterRange.MaxKm * 1000);
+        var mpp = vp.MetersPerPixel;
+        using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+        using var line = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * scene.UiScale };
+        using var dashed = SKPathEffect.CreateDash(new[] { 8f * scene.UiScale, 6f * scene.UiScale }, 0);
+        var drawn = 0;
+        foreach (var x in scene.Repeaters)
+        {
+            if (!view.Contains(x.Lat, x.Lon) || !RepeaterShown(x, vp, scene) || !ranges.TryGetValue(x.Id, out var km))
+                continue;
+            if (++drawn > 600)
+                break;
+            var selected = x.Id == scene.SelectedRepeater;
+            var p = S(vp, x.Point);
+            var radius = (float)(km * 1000 / mpp);
+            if (radius < 6)
+                continue;
+            var color = st.Symbol(RepeaterColor(x.Source));
+            fill.Color = color.WithAlpha((byte)(selected ? 40 : st == MapStyle.Night ? 10 : 16));
+            canvas.DrawCircle(p, radius, fill);
+            line.Color = color.WithAlpha((byte)(selected ? 230 : 120));
+            line.PathEffect = selected ? null : dashed;
+            line.StrokeWidth = (selected ? 2.5f : 1.5f) * scene.UiScale;
+            canvas.DrawCircle(p, radius, line);
+        }
+        line.PathEffect = null;
+    }
 
     private static void DrawRepeaters(SKCanvas canvas, Viewport vp, MapScene scene, List<SKRect> occupied, RenderResult result)
     {

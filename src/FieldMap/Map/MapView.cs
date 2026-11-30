@@ -56,6 +56,7 @@ public sealed class MapView : SKControl
         AppServices.Live.Changed += OnRedraw;
         AppServices.Aprs.Changed += OnRedraw;
         AppServices.Repeaters.Changed += OnRedraw;
+        AppServices.RepeaterRanges.Changed += OnRedraw;
         AppServices.Coverage.Changed += OnRedraw;
         AppServices.Imagery.Changed += OnRedraw;
         AppServices.Overlays.Changed += OnRedraw;
@@ -69,6 +70,7 @@ public sealed class MapView : SKControl
             AppServices.Live.Changed -= OnRedraw;
             AppServices.Aprs.Changed -= OnRedraw;
             AppServices.Repeaters.Changed -= OnRedraw;
+            AppServices.RepeaterRanges.Changed -= OnRedraw;
             AppServices.Coverage.Changed -= OnRedraw;
             AppServices.Imagery.Changed -= OnRedraw;
             AppServices.Overlays.Changed -= OnRedraw;
@@ -196,6 +198,7 @@ public sealed class MapView : SKControl
         SelectedAprs = SelectedAprs,
         Repeaters = AppServices.Settings.ShowRepeaters ? AppServices.Repeaters.All : Array.Empty<Core.Radio.Repeater>(),
         SelectedRepeater = SelectedRepeater,
+        RepeaterRanges = AppServices.Settings.ShowRepeaters && AppServices.Settings.ShowRepeaterRanges ? AppServices.RepeaterRanges.Ranges : null,
         Coverage = AppServices.Settings.ShowCoverage ? AppServices.Coverage.Results : Array.Empty<Core.Terrain.CoverageResult>(),
         CellCoverage = AppServices.Settings.ShowCellCoverage && AppServices.Data.CellCoverage is { } cell ? new TileSource(cell, new GeoBounds(-85, -180, 85, 180)) : null,
         NowUtc = DateTime.UtcNow,

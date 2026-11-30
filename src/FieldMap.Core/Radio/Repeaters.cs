@@ -54,6 +54,28 @@ public sealed class Repeater
         $"{OutputMHz:0.000#} MHz" + (OffsetMHz is { } o && Math.Abs(o) > 0.0001 ? $" ({(o > 0 ? "+" : "−")}{Math.Abs(o):0.0##})" : "") +
         (Tone.Length > 0 ? " " + Tone : "");
 
+    /// <summary>
+    /// What to set on a radio, in reading order: the listen frequency (Main: shown huge), then transmit with the shift,
+    /// the access tone and the mode. Used for the dial-in card in Field Map and Field Toolkit.
+    /// </summary>
+    public IEnumerable<(string Text, bool Main)> DialIn()
+    {
+        var inv = CultureInfo.InvariantCulture;
+        yield return (OutputMHz.ToString("0.000", inv), true);
+        if (InputMHz is { } input && Math.Abs(input - OutputMHz) > 0.0001)
+        {
+            var off = input - OutputMHz;
+            var standard = Math.Abs(Math.Abs(off) - 0.6) < 0.001 || Math.Abs(Math.Abs(off) - 5) < 0.001 || Math.Abs(Math.Abs(off) - 1.6) < 0.001;
+            var shift = standard ? $"{(off > 0 ? "+" : "−")}{Math.Abs(off).ToString("0.0##", inv)} shift" : "split";
+            yield return ($"Transmit {input.ToString("0.000", inv)}  ({shift})", false);
+        }
+        else
+            yield return ("Simplex (transmit on the same frequency)", false);
+        yield return (Tone.Length > 0 ? $"Tone {Tone}" : "No access tone listed", false);
+        if (Mode.Length > 0 && Mode != "FM")
+            yield return ($"Mode {Mode}", false);
+    }
+
     public static string SourceLabel(RepeaterSource s) => s switch
     {
         RepeaterSource.Own => "Our repeater",
@@ -68,17 +90,39 @@ public sealed class Repeater
 /// <summary>The repeaters on this computer (repeaters.json), shared by every map window.</summary>
 public sealed class RepeaterStore
 {
-    private readonly JsonListStore<Repeater> _store;
+    private JsonListStore<Repeater> _store;
+    private readonly string? _path;
 
-    public RepeaterStore(string? path) => _store = new JsonListStore<Repeater>(path);
+    public RepeaterStore(string? path)
+    {
+        _path = path;
+        _store = new JsonListStore<Repeater>(path);
+        _store.Changed += Forward;
+    }
+
+    /// <summary>The file Field Map and Field Toolkit share (in Field Map's settings folder).</summary>
+    public static string SharedPath(string localAppData) => Path.Combine(localAppData, "FieldMap", "repeaters.json");
 
     public IReadOnlyList<Repeater> All => _store.Items;
     public string? LoadError => _store.LoadError;
 
-    public event EventHandler? Changed
+    public event EventHandler? Changed;
+
+    private void Forward(object? sender, EventArgs e) => Changed?.Invoke(this, e);
+
+    /// <summary>Reads the file again (the other app changed it). Returns false when it couldn't be read.</summary>
+    public bool Reload()
     {
-        add => _store.Changed += value;
-        remove => _store.Changed -= value;
+        if (_path == null)
+            return false;
+        var fresh = new JsonListStore<Repeater>(_path);
+        if (fresh.LoadError != null)
+            return false;
+        _store.Changed -= Forward;
+        _store = fresh;
+        _store.Changed += Forward;
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     public Repeater? Find(string id) => _store.Items.FirstOrDefault(r => r.Id == id);
@@ -132,12 +176,22 @@ public static class RepeaterImport
     /// A CSV with a header row. Columns are matched loosely: latitude/longitude (decimal or DMS), output/frequency/rx,
     /// input/tx or offset, tone/ctcss/pl/dcs/nac, call sign, name/location, mode, antenna height, ERP/power, owner, notes.
     /// </summary>
-    public static List<Repeater> ReadCsv(string path, List<string>? warnings = null)
+    public static List<Repeater> ReadCsv(string path, List<string>? warnings = null) => ReadCsv(path, null, warnings);
+
+    /// <summary>
+    /// As <see cref="ReadCsv(string, List{string}?)"/>, and also lists without coordinates, such as RepeaterBook's
+    /// CHIRP or RT Systems exports: each row is then placed with <paramref name="locate"/> from the town names in its
+    /// name, location and comment columns (marked approximate). Rows that can't be placed are left out and counted
+    /// in <paramref name="warnings"/>.
+    /// </summary>
+    public static List<Repeater> ReadCsv(string path, Func<string, (GeoPoint Point, string Place)?>? locate, List<string>? warnings)
     {
         var rows = Csv.Parse(File.ReadAllText(path));
         if (rows.Count < 2)
             throw new InvalidDataException("The file has no data rows.");
         var header = rows[0].Select(h => Regex.Replace(h.Trim().ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim()).ToList();
+        if (header.Contains("duplex") && (header.Contains("rtonefreq") || header.Contains("tone")))
+            return ReadChirp(rows, header, locate, warnings);
         int Col(params string[] names)
         {
             foreach (var n in names)
@@ -166,10 +220,12 @@ public static class RepeaterImport
         int erp = Col("erp", "power", "watts");
         int owner = Col("owner", "licensee", "sponsor", "club", "trustee");
         int notes = Col("notes", "comment", "comments", "remarks");
-        if (lat < 0 || lon < 0)
-            throw new InvalidDataException("No latitude/longitude columns were found.");
+        if ((lat < 0 || lon < 0) && locate == null)
+            throw new InvalidDataException("No latitude/longitude columns were found. Lists without coordinates can be imported in Field Map, which places them by town name.");
         if (output < 0)
             throw new InvalidDataException("No frequency column (output, frequency or rx) was found.");
+        int city = Col("nearest city", "city", "location", "county");
+        var unplaced = 0;
 
         string Get(List<string> row, int i) => i >= 0 && i < row.Count ? row[i].Trim() : "";
         var list = new List<Repeater>();
@@ -178,10 +234,20 @@ public static class RepeaterImport
             var row = rows[r];
             if (row.All(string.IsNullOrWhiteSpace))
                 continue;
-            if (ParseCoordinate(Get(row, lat), true) is not { } la || ParseCoordinate(Get(row, lon), false) is not { } lo || ParseMHz(Get(row, output)) is not { } outMHz)
+            if (ParseMHz(Get(row, output)) is not { } outMHz)
             {
-                warnings?.Add($"Row {r + 1}: skipped (missing position or frequency).");
+                warnings?.Add($"Row {r + 1}: skipped (no frequency).");
                 continue;
+            }
+            var located = "";
+            if (ParseCoordinate(Get(row, lat), true) is not { } la || ParseCoordinate(Get(row, lon), false) is not { } lo)
+            {
+                if (locate?.Invoke(string.Join(", ", new[] { Get(row, city), Get(row, name), Get(row, notes) }.Where(x => x.Length > 0))) is not { } spot)
+                {
+                    unplaced++;
+                    continue;
+                }
+                (la, lo, located) = (spot.Point.Lat, spot.Point.Lon, spot.Place);
             }
             // Western hemisphere data sometimes omits the minus sign.
             if (lo > 0 && lo > 100 && la > 40)
@@ -193,10 +259,96 @@ public static class RepeaterImport
             {
                 Lat = la, Lon = lo, OutputMHz = outMHz, InputMHz = inMHz, Tone = NormalizeTone(Get(row, tone)),
                 CallSign = Get(row, call).ToUpperInvariant(), Name = Get(row, name), Mode = Get(row, mode) is { Length: > 0 } m ? m : "FM",
-                AntennaHeightM = ParseNumber(Get(row, height)), ErpWatts = ParseNumber(Get(row, erp)), Owner = Get(row, owner), Notes = Get(row, notes)
+                AntennaHeightM = ParseNumber(Get(row, height)), ErpWatts = ParseNumber(Get(row, erp)), Owner = Get(row, owner),
+                Notes = Approx(Get(row, notes), located)
             });
         }
+        if (unplaced > 0)
+            warnings?.Add($"{unplaced} row(s) had no coordinates and no town name that's in the installed map data, so they were left out.");
         return list;
+    }
+
+    private static string Approx(string notes, string located) =>
+        located.Length == 0 ? notes : string.Join(" · ", new[] { $"Position approximate (centre of {located})", notes }.Where(x => x.Length > 0));
+
+    /// <summary>
+    /// CHIRP-format CSV (also what RepeaterBook exports for CHIRP): Name, Frequency, Duplex (+/−/split), Offset, Tone
+    /// (Tone/TSQL/DTCS), rToneFreq, cToneFreq, DtcsCode, Mode, Comment. It has no coordinates, so rows are placed by
+    /// the town names in Name and Comment.
+    /// </summary>
+    private static List<Repeater> ReadChirp(List<List<string>> rows, List<string> header, Func<string, (GeoPoint Point, string Place)?>? locate, List<string>? warnings)
+    {
+        if (locate == null)
+            throw new InvalidDataException("This is a CHIRP-style list without coordinates. Import it in Field Map, which places each repeater by its town name.");
+        int Col(string n) => header.IndexOf(n);
+        int name = Col("name"), freq = Col("frequency"), duplex = Col("duplex"), offset = Col("offset"), toneMode = Col("tone"),
+            rTone = Col("rtonefreq"), cTone = Col("ctonefreq"), dcs = Col("dtcscode"), mode = Col("mode"), comment = Col("comment");
+        string Get(List<string> row, int i) => i >= 0 && i < row.Count ? row[i].Trim() : "";
+        var list = new List<Repeater>();
+        var unplaced = 0;
+        for (var r = 1; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            if (ParseMHz(Get(row, freq)) is not { } outMHz)
+                continue;
+            var off = ParseNumber(Get(row, offset)) ?? 0;
+            double? inMHz = Get(row, duplex) switch
+            {
+                "+" => Math.Round(outMHz + off, 5),
+                "-" => Math.Round(outMHz - off, 5),
+                "split" when off > 1 => off,
+                _ => null
+            };
+            var tone = Get(row, toneMode).ToUpperInvariant() switch
+            {
+                "TONE" => NormalizeTone(Get(row, rTone)),
+                "TSQL" => NormalizeTone(Get(row, cTone).Length > 0 ? Get(row, cTone) : Get(row, rTone)),
+                "DTCS" => NormalizeTone("D" + Get(row, dcs)),
+                _ => ""
+            };
+            var label = Get(row, name);
+            var text = Get(row, comment);
+            if (locate(string.Join(", ", new[] { text, label }.Where(x => x.Length > 0))) is not { } spot)
+            {
+                unplaced++;
+                continue;
+            }
+            var looksLikeCall = Regex.IsMatch(label, @"^V[A-GEOY]\d[A-Z]{1,3}$|^[A-Z]{1,2}\d[A-Z]{1,3}$", RegexOptions.IgnoreCase);
+            list.Add(new Repeater
+            {
+                Lat = spot.Point.Lat, Lon = spot.Point.Lon, OutputMHz = outMHz, InputMHz = inMHz, Tone = tone,
+                Mode = Get(row, mode).ToUpperInvariant() switch { "DV" => "D-STAR", "DN" => "Fusion", "DMR" => "DMR", _ => "FM" },
+                CallSign = looksLikeCall ? label.ToUpperInvariant() : "", Name = looksLikeCall ? spot.Place : label,
+                Notes = Approx(text, spot.Place)
+            });
+        }
+        if (unplaced > 0)
+            warnings?.Add($"{unplaced} row(s) had no town name that's in the installed map data, so they were left out.");
+        return list;
+    }
+
+    /// <summary>
+    /// Finds a town in free text ("Kamloops, BC – Mt Lolo", "VE7KAM Kamloops") from a list of places: the longest place
+    /// name found as whole words wins. For lists that give a town but no coordinates.
+    /// </summary>
+    public static Func<string, (GeoPoint Point, string Place)?> PlaceLocator(IEnumerable<(string Name, GeoPoint Point)> places)
+    {
+        var byName = new Dictionary<string, (string Name, GeoPoint Point)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in places)
+            if (p.Name.Length >= 3)
+                byName.TryAdd(Normalize(p.Name), p);
+        var maxWords = byName.Keys.Select(k => k.Split(' ').Length).DefaultIfEmpty(1).Max();
+        return text =>
+        {
+            var words = Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (var n = Math.Min(maxWords, words.Length); n >= 1; n--)
+                for (var i = 0; i + n <= words.Length; i++)
+                    if (byName.TryGetValue(string.Join(' ', words, i, n), out var hit))
+                        return (hit.Point, hit.Name);
+            return null;
+        };
+
+        static string Normalize(string s) => Regex.Replace(s.ToLowerInvariant().Replace("mt.", "mount").Replace("st.", "saint"), @"[^a-z0-9]+", " ").Trim();
     }
 
     /// <summary>

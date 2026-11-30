@@ -206,4 +206,100 @@ public sealed class RepeaterTests : IDisposable
         Assert.Equal("5G 2024, LTE (4G) 2024", summary.Description);
         Assert.Equal(2, summary.Warnings.Count(w => w.Contains("older years left out")));
     }
+
+    private static readonly Func<string, (GeoPoint Point, string Place)?> Towns = RepeaterImport.PlaceLocator(new[]
+    {
+        ("Kamloops", new GeoPoint(50.674, -120.327)), ("Prince George", new GeoPoint(53.917, -122.749)), ("Red Deer", new GeoPoint(52.268, -113.811))
+    });
+
+    [Fact]
+    public void Chirp_exports_without_coordinates_are_placed_by_town_and_keep_offset_and_tone()
+    {
+        var path = File("rb-chirp.csv",
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Comment\n" +
+            "0,VE7KAM,146.940000,-,0.600000,Tone,100.0,88.5,023,NN,FM,5.00,,Kamloops Mt Lolo\n" +
+            "1,VA7PG,444.500000,+,5.000000,DTCS,88.5,88.5,023,NN,FM,5.00,,\"Prince George, BC\"\n" +
+            "2,Red Deer Link,147.120000,+,0.600000,TSQL,88.5,110.9,023,NN,DN,5.00,,Red Deer AB\n" +
+            "3,VE7XYZ,145.110000,-,0.600000,,88.5,88.5,023,NN,FM,5.00,,Nowhere Lake\n");
+        var warnings = new List<string>();
+        var list = RepeaterImport.ReadCsv(path, Towns, warnings);
+        Assert.Equal(3, list.Count);
+        var kam = list[0];
+        Assert.Equal("VE7KAM", kam.CallSign);
+        Assert.Equal(146.34, kam.InputMHz!.Value, 4);
+        Assert.Equal("CTCSS 100.0", kam.Tone);
+        Assert.Equal(50.674, kam.Lat, 3);
+        Assert.Contains("approximate", kam.Notes);
+        Assert.Equal(449.5, list[1].InputMHz!.Value, 4);
+        Assert.Equal("DCS 023", list[1].Tone);
+        Assert.Equal("CTCSS 110.9", list[2].Tone);
+        Assert.Equal("Fusion", list[2].Mode);
+        Assert.Equal("Red Deer Link", list[2].Name);
+        Assert.Contains(warnings, w => w.StartsWith("1 row"));
+        // Without a town list (Field Toolkit) the user is told to import it in Field Map.
+        Assert.Throws<InvalidDataException>(() => RepeaterImport.ReadCsv(path, null, null));
+    }
+
+    [Fact]
+    public void Lists_with_a_city_column_but_no_coordinates_use_the_city()
+    {
+        var path = File("cities.csv", "Callsign,Frequency,Offset,PL,Nearest City\nVE6RDE,147.150,+,103.5,Red Deer\nVE6ZZZ,146.880,-,,Atlantis\n");
+        var warnings = new List<string>();
+        var r = Assert.Single(RepeaterImport.ReadCsv(path, Towns, warnings));
+        Assert.Equal(52.268, r.Lat, 3);
+        Assert.Equal(147.75, r.InputMHz!.Value, 4);
+        Assert.Single(warnings);
+    }
+
+    [Fact]
+    public void Town_names_match_whole_words_and_the_longest_name_wins()
+    {
+        Assert.Equal("Prince George", Towns("North of prince george, BC")!.Value.Place);
+        Assert.Null(Towns("Kamloopsville"));
+        Assert.Equal("Kamloops", Towns("VE7KAM - KAMLOOPS")!.Value.Place);
+    }
+
+    [Fact]
+    public void Range_estimate_grows_with_height_above_the_surrounding_terrain()
+    {
+        var r = new Repeater { Lat = 50.7, Lon = -120.3, AntennaHeightM = 15 };
+        // No elevation data: antenna height only (radio horizon to a vehicle).
+        Assert.Equal(4.12 * (Math.Sqrt(15) + Math.Sqrt(1.5)), RepeaterRange.EstimateKm(r, null), 3);
+        // A mountain-top site 600 m above the land around it reaches much further.
+        double? Mountain(GeoPoint p) => p.DistanceTo(r.Point) < 500 ? 1300 : 700;
+        Assert.Equal(615, RepeaterRange.HeightAboveAverageTerrain(r, Mountain)!.Value, 0);
+        Assert.Equal(4.12 * (Math.Sqrt(615) + Math.Sqrt(1.5)), RepeaterRange.EstimateKm(r, Mountain), 1);
+        // In a valley it still covers a few km.
+        double? Valley(GeoPoint p) => p.DistanceTo(r.Point) < 500 ? 300 : 900;
+        Assert.Equal(4.12 * (Math.Sqrt(3) + Math.Sqrt(1.5)), RepeaterRange.EstimateKm(r, Valley), 3);
+        double? High(GeoPoint p) => p.DistanceTo(r.Point) < 500 ? 3000 : 0;
+        Assert.Equal(RepeaterRange.MaxKm, RepeaterRange.EstimateKm(r, High));
+    }
+
+    [Fact]
+    public void A_store_reloads_what_the_other_app_saved()
+    {
+        var path = Path.Combine(_dir, "shared.json");
+        var map = new RepeaterStore(path);
+        var toolkit = new RepeaterStore(path);
+        var changed = 0;
+        map.Changed += (_, _) => changed++;
+        toolkit.Save(new Repeater { CallSign = "VE7NEW", Lat = 50, Lon = -120, OutputMHz = 146.52 });
+        Assert.Empty(map.All);
+        Assert.True(map.Reload());
+        Assert.Equal("VE7NEW", Assert.Single(map.All).CallSign);
+        Assert.Equal(1, changed);
+        map.Save(new Repeater { CallSign = "VE7TWO", Lat = 50, Lon = -120, OutputMHz = 147.0 });
+        Assert.Equal(2, changed); // saves after a reload still notify
+    }
+
+    [Fact]
+    public void Dial_in_card_reads_like_the_radio_needs_it()
+    {
+        var r = new Repeater { OutputMHz = 146.94, InputMHz = 146.34, Tone = "CTCSS 100.0" };
+        Assert.Equal(new[] { ("146.940", true), ("Transmit 146.340  (−0.6 shift)", false), ("Tone CTCSS 100.0", false) }, r.DialIn().ToArray());
+        var split = new Repeater { OutputMHz = 155.34, InputMHz = 159.34, Mode = "P25" };
+        Assert.Equal(new[] { "155.340", "Transmit 159.340  (split)", "No access tone listed", "Mode P25" }, split.DialIn().Select(x => x.Text).ToArray());
+        Assert.Contains("Simplex", new Repeater { OutputMHz = 146.52 }.DialIn().ElementAt(1).Text);
+    }
 }

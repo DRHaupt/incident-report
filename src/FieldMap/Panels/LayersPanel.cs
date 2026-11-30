@@ -96,6 +96,8 @@ public sealed class LayersPanel : SidePanel
         AddText("Radio and cell coverage", FontRole.Heading);
         AddToggle($"Repeaters ({AppServices.Repeaters.All.Count:N0})", s.ShowRepeaters, on => { s.ShowRepeaters = on; Save(); },
             "Our own, event, amateur, RepeaterBook and licensed (ISED) repeaters. Tap one for details and predicted coverage.");
+        AddToggle("Estimated repeater range (rings)", s.ShowRepeaterRanges, on => { s.ShowRepeaterRanges = on; Save(); },
+            "Roughly how far each repeater reaches a vehicle radio, from its height above the land around it. A guide only; tap a repeater for the terrain prediction.");
         AddToggle($"Predicted repeater coverage ({AppServices.Coverage.Items.Count})", s.ShowCoverage, on => { s.ShowCoverage = on; Save(); },
             "Green likely, amber marginal, red unlikely – an estimate from terrain, not a guarantee.");
         var cell = data.CellCoverage;
