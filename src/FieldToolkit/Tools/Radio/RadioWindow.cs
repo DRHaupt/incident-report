@@ -468,8 +468,8 @@ public sealed class RadioWindow : ToolWindow
             if (r == null)
             {
                 card.Controls.Add(L(AppServices.Repeaters.All.Count == 0
-                    ? "No repeaters yet. Import a list here or in Field Map (Repeaters → Import): download British Columbia and Alberta from repeaterbook.com " +
-                      "with your account (JSON or CSV export), or use a club list. Lists without coordinates import in Field Map, which places them by town."
+                    ? "No repeaters yet. Import a list here or in Field Map (Repeaters → Import): on repeaterbook.com, export British Columbia and Alberta " +
+                      "as CSV and as KML (Google Earth), then choose both files together here. A club list with coordinates works too."
                     : "Choose a repeater to see what to set on the radio.", FontRole.Normal, Brand.Muted));
             }
             else
@@ -548,22 +548,33 @@ public sealed class RadioWindow : ToolWindow
     {
         using var d = new OpenFileDialog
         {
-            Title = "Repeater list (RepeaterBook export, club list or ISED data)",
-            Filter = "Repeater lists (*.json;*.csv;*.txt)|*.json;*.csv;*.txt|All files (*.*)|*.*"
+            Title = "Repeater list: for RepeaterBook, choose the CSV and the KML (Google Earth) export together",
+            Filter = "Repeater lists (*.csv;*.kml;*.json;*.txt)|*.csv;*.kml;*.json;*.txt|All files (*.*)|*.*",
+            Multiselect = true
         };
         if (d.ShowDialog(this) != DialogResult.OK)
             return;
         var warnings = new List<string>();
+        var files = d.FileNames;
         try
         {
-            var json = d.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
-            var list = json ? RepeaterImport.ReadRepeaterBookJson(d.FileName, warnings) : RepeaterImport.ReadCsv(d.FileName, null, warnings);
-            var source = json || Path.GetFileName(d.FileName).Contains("repeaterbook", StringComparison.OrdinalIgnoreCase) ? RepeaterSource.RepeaterBook : RepeaterSource.Amateur;
-            var n = AppServices.Repeaters.ReplaceImport(source, Path.GetFileName(d.FileName), list);
-            MessageBox.Show(this, $"{n:N0} repeaters imported from {Path.GetFileName(d.FileName)}. Field Map shows them too." +
+            int n;
+            if (files.All(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+                n = files.Sum(f => AppServices.Repeaters.ReplaceImport(RepeaterSource.RepeaterBook, Path.GetFileName(f), RepeaterImport.ReadRepeaterBookJson(f, warnings)));
+            else if (files.Length > 1 || files[0].EndsWith(".kml", StringComparison.OrdinalIgnoreCase))
+                // RepeaterBook's CSV + KML exports: exact sites from the KML, frequencies and tones from the CSV.
+                n = AppServices.Repeaters.ReplaceImports(RepeaterSource.RepeaterBook, RepeaterImport.ReadRepeaterBook(files, null, warnings));
+            else
+            {
+                var list = RepeaterImport.ReadCsv(files[0], null, warnings);
+                var rb = list.Count > 0 && list.All(r => r.SourceName.StartsWith("RepeaterBook", StringComparison.Ordinal));
+                n = rb ? AppServices.Repeaters.ReplaceImports(RepeaterSource.RepeaterBook, list)
+                       : AppServices.Repeaters.ReplaceImport(Path.GetFileName(files[0]).Contains("repeaterbook", StringComparison.OrdinalIgnoreCase) ? RepeaterSource.RepeaterBook : RepeaterSource.Amateur, Path.GetFileName(files[0]), list);
+            }
+            MessageBox.Show(this, $"{n:N0} repeaters imported. Field Map shows them too." +
                                   (warnings.Count > 0 ? $"\n\n{warnings.Count} note(s), e.g.: {warnings[0]}" : ""), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException)
         {
             MessageBox.Show(this, "The file could not be imported: " + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }

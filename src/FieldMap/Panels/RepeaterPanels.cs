@@ -168,8 +168,9 @@ public sealed class RepeatersPanel : SidePanel
         AddButtons(Btn("My list (CSV)…", ButtonStyle.Secondary, () => Import(RepeaterSource.Amateur)),
                    Btn("RepeaterBook file…", ButtonStyle.Secondary, () => Import(RepeaterSource.RepeaterBook)));
         AddButton("ISED licensed land-mobile file (CSV)…", ButtonStyle.Secondary, () => Import(RepeaterSource.Licensed));
-        AddText("RepeaterBook: on repeaterbook.com, list British Columbia (and Alberta) and use its export – JSON, CSV or the CHIRP / RT Systems CSV all work. " +
-                "Lists without coordinates are placed at the centre of the town they name (shown as approximate); rows with no known town are left out. " +
+        AddText("RepeaterBook: on repeaterbook.com, list British Columbia (and Alberta), export it as CSV and again as KML (Google Earth), and choose both files together – " +
+                "the KML gives each repeater's exact site, the CSV its tones and modes. Importing a newer export of the same province replaces the old one. " +
+                "JSON and the CHIRP / RT Systems CSV also work; lists without coordinates are placed at the centre of their town (shown as approximate). " +
                 "RepeaterBook's terms are personal, non-commercial use and no redistribution: keep the file to yourself. " +
                 "CSV: any columns named like latitude, longitude, output (or frequency), input or offset, tone, call sign, name, mode, antenna height, ERP. " +
                 "ISED: the land-mobile extract from ISED's Spectrum Management System downloads; stations with separate transmit and receive frequencies inside the installed map area are added. " +
@@ -242,32 +243,52 @@ public sealed class RepeatersPanel : SidePanel
 
     private void Import(RepeaterSource source)
     {
+        var rb = source == RepeaterSource.RepeaterBook;
         using var d = new OpenFileDialog
         {
-            Title = source switch { RepeaterSource.RepeaterBook => "RepeaterBook export (JSON)", RepeaterSource.Licensed => "ISED land-mobile data (CSV)", _ => "Repeater list (CSV)" },
-            Filter = source == RepeaterSource.RepeaterBook ? "RepeaterBook export (*.json;*.csv)|*.json;*.csv|All files (*.*)|*.*" : "CSV files (*.csv;*.txt)|*.csv;*.txt|All files (*.*)|*.*"
+            Title = source switch { RepeaterSource.RepeaterBook => "RepeaterBook export: choose the CSV and the KML together", RepeaterSource.Licensed => "ISED land-mobile data (CSV)", _ => "Repeater list (CSV)" },
+            Filter = rb ? "RepeaterBook export (*.csv;*.kml;*.json)|*.csv;*.kml;*.json|All files (*.*)|*.*" : "CSV files (*.csv;*.txt)|*.csv;*.txt|All files (*.*)|*.*",
+            Multiselect = rb
         };
         if (d.ShowDialog(FindForm()) != DialogResult.OK)
             return;
         var warnings = new List<string>();
+        var files = d.FileNames;
         try
         {
             var area = AppServices.Data.HasData ? AppServices.Data.Bounds.Expand(20000) : (GeoBounds?)null;
-            var list = source switch
+            int n;
+            if (rb && files.All(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+                n = files.Sum(f => AppServices.Repeaters.ReplaceImport(source, Path.GetFileName(f), RepeaterImport.ReadRepeaterBookJson(f, warnings)));
+            else if (rb && (files.Length > 1 || files[0].EndsWith(".kml", StringComparison.OrdinalIgnoreCase) || IsRepeaterBookCsv(files[0])))
+                // RepeaterBook's CSV + KML (Google Earth) exports: exact sites from the KML, everything else from the CSV.
+                n = AppServices.Repeaters.ReplaceImports(source, RepeaterImport.ReadRepeaterBook(files, TownLocator(), warnings));
+            else
             {
-                RepeaterSource.RepeaterBook when d.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase) => RepeaterImport.ReadRepeaterBookJson(d.FileName, warnings),
-                RepeaterSource.Licensed => RepeaterImport.ReadIsedCsv(d.FileName, area, warnings),
-                // Lists without coordinates (RepeaterBook's CHIRP/RT Systems exports) are placed by town name.
-                _ => RepeaterImport.ReadCsv(d.FileName, TownLocator(), warnings)
-            };
-            var n = AppServices.Repeaters.ReplaceImport(source, Path.GetFileName(d.FileName), list);
+                var list = source switch
+                {
+                    RepeaterSource.Licensed => RepeaterImport.ReadIsedCsv(files[0], area, warnings),
+                    // Lists without coordinates (RepeaterBook's CHIRP/RT Systems exports) are placed by town name.
+                    _ => RepeaterImport.ReadCsv(files[0], TownLocator(), warnings)
+                };
+                n = AppServices.Repeaters.ReplaceImport(source, Path.GetFileName(files[0]), list);
+            }
             var note = warnings.Count > 0 ? $"\n\n{warnings.Count} note(s), e.g.: {warnings[0]}" : "";
-            MessageBox.Show(FindForm(), $"{n:N0} repeaters imported from {Path.GetFileName(d.FileName)}.{note}", "Repeaters", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(FindForm(), $"{n:N0} repeaters imported.{note}", "Repeaters", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException)
         {
             MessageBox.Show(FindForm(), $"The file could not be imported: {ex.Message}", "Repeaters", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         Build();
+    }
+
+    private static bool IsRepeaterBookCsv(string path)
+    {
+        if (!path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+            return false;
+        using var reader = new StreamReader(path);
+        var first = reader.ReadLine() ?? "";
+        return RepeaterImport.IsRepeaterBookCsv(first.Split(',').Select(h => System.Text.RegularExpressions.Regex.Replace(h.Trim().Trim('"').ToLowerInvariant(), "[^a-z0-9]+", " ").Trim()).ToList());
     }
 }

@@ -302,4 +302,108 @@ public sealed class RepeaterTests : IDisposable
         Assert.Equal(new[] { "155.340", "Transmit 159.340  (split)", "No access tone listed", "Mode P25" }, split.DialIn().Select(x => x.Text).ToArray());
         Assert.Contains("Simplex", new Repeater { OutputMHz = 146.52 }.DialIn().ElementAt(1).Text);
     }
+
+    // Made-up rows in RepeaterBook's export layout (not RepeaterBook data).
+    private const string RbCsv =
+        "Output Freq,Input Freq,Offset,Uplink Tone,Downlink Tone,Call,\"Location\",County,State,Modes,Digital Access\n" +
+        "146.940000,146.34000,-,100.0,100.0,VE7ZZA,\"Testville - Test Mtn\",,British Columbia,FM EchoLink IRLP ,\n" +
+        "443.375000,448.37500,+,D025,D025,VE7ZZB,\"Testville\",,British Columbia,FM AllStar WIRES-X ,\n" +
+        "444.925000,449.92500,+,,,VE7ZZC,\"Sample Bay - Fire Sta \n3\",,British Columbia,DMR ,1\n" +
+        "927.725000,902.72500,-,131.8,151.4,VE7ZZD,\"Kuiper&#039;s Peak\",,British Columbia,FM P-25 ,293\n" +
+        "147.180000,147.78000,+,CSQ,,,\"Nowhere Lake\",,British Columbia,FM ,\n";
+
+    private const string RbKml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+        <Placemark><name>VE7ZZA</name><description><![CDATA[
+        Testville<br>
+        146.940000- 100.0<br>
+        On-air: Yes<br>
+        ]]></description><Point><coordinates>-120.30000000,50.60000000,0</coordinates></Point></Placemark>
+        <Placemark><name>VE7ZZB</name><description><![CDATA[
+        Testville<br>
+        443.375000+ D025<br>
+        On-air: No<br>
+        ]]></description><Point><coordinates>-120.31,50.61,0</coordinates></Point></Placemark>
+        <Placemark><name>VE7ZZC</name><description><![CDATA[
+        Sample Bay<br>
+        444.925000+ <br>
+        On-air: Yes<br>
+        ]]></description><Point><coordinates>-123.5,48.5,0</coordinates></Point></Placemark>
+        <Placemark><name>VE7ZZD</name><description><![CDATA[
+        Kuiper's Peak<br>
+        927.725000- 131.8<br>
+        On-air: Yes<br>
+        ]]></description><Point><coordinates>-119.49,49.88,0</coordinates></Point></Placemark>
+        </Document></kml>
+        """;
+
+    [Fact]
+    public void RepeaterBook_csv_takes_exact_sites_from_the_kml()
+    {
+        var warnings = new List<string>();
+        var list = RepeaterImport.ReadRepeaterBook(new[] { File("rb.csv", RbCsv), File("rb.kml", RbKml) }, null, warnings);
+
+        Assert.Equal(4, list.Count); // the row without a placemark (and no town locator) is left out
+        Assert.Contains(warnings, w => w.Contains("1 repeater"));
+        Assert.All(list, r => Assert.Equal("RepeaterBook British Columbia", r.SourceName));
+
+        var a = list.Single(r => r.CallSign == "VE7ZZA");
+        Assert.Equal((50.6, -120.3), (a.Lat, a.Lon));
+        Assert.Equal(146.34, a.InputMHz);
+        Assert.Equal("CTCSS 100.0", a.Tone);
+        Assert.Equal("FM", a.Mode);
+        Assert.Equal("Testville - Test Mtn", a.Name);
+        Assert.Contains("Linked: EchoLink, IRLP", a.Notes);
+        Assert.Contains("TSQL", a.Notes);
+
+        var b = list.Single(r => r.CallSign == "VE7ZZB");
+        Assert.Equal("DCS 025", b.Tone);
+        Assert.StartsWith("Listed as off the air", b.Notes);
+
+        var c = list.Single(r => r.CallSign == "VE7ZZC");
+        Assert.Equal(("DMR", "CC 1"), (c.Mode, c.Tone));
+        Assert.Equal("Sample Bay - Fire Sta 3", c.Name); // line break inside the quoted field
+
+        var d = list.Single(r => r.CallSign == "VE7ZZD");
+        Assert.Equal(("FM / P25", "CTCSS 131.8"), (d.Mode, d.Tone));
+        Assert.Equal("Kuiper's Peak", d.Name);
+        Assert.Contains("P25 NAC 293", d.Notes);
+        Assert.Contains("CTCSS 151.4", d.Notes);
+    }
+
+    [Fact]
+    public void RepeaterBook_csv_without_kml_is_placed_by_town_or_refused()
+    {
+        var csv = File("rb.csv", RbCsv);
+        var ex = Assert.Throws<InvalidDataException>(() => RepeaterImport.ReadRepeaterBook(new[] { csv }, null, null));
+        Assert.Contains("KML", ex.Message);
+
+        var locate = RepeaterImport.PlaceLocator(new[] { ("Testville", new GeoPoint(50.67, -120.33)), ("Nowhere Lake", new GeoPoint(51, -121)) });
+        var warnings = new List<string>();
+        var list = RepeaterImport.ReadCsv(csv, locate, warnings); // the generic CSV import recognises the layout
+        Assert.Equal(3, list.Count);
+        Assert.All(list, r => Assert.Contains("Position approximate", r.Notes));
+        Assert.Contains(warnings, w => w.Contains("KML"));
+    }
+
+    [Fact]
+    public void RepeaterBook_kml_alone_imports_with_its_tone_and_standard_shift()
+    {
+        var list = RepeaterImport.ReadRepeaterBook(new[] { File("rb.kml", RbKml) }, null, null);
+        Assert.Equal(4, list.Count);
+        var a = list.Single(r => r.CallSign == "VE7ZZA");
+        Assert.Equal((146.94, 146.34, "CTCSS 100.0"), (a.OutputMHz, a.InputMHz!.Value, a.Tone));
+        Assert.Equal(448.375, list.Single(r => r.CallSign == "VE7ZZB").InputMHz);
+    }
+
+    [Fact]
+    public void Importing_a_newer_export_replaces_the_same_province()
+    {
+        var store = new RepeaterStore(Path.Combine(_dir, "repeaters.json"));
+        var files = new[] { File("rb.csv", RbCsv), File("rb.kml", RbKml) };
+        store.ReplaceImports(RepeaterSource.RepeaterBook, RepeaterImport.ReadRepeaterBook(files, null, null));
+        store.ReplaceImports(RepeaterSource.RepeaterBook, RepeaterImport.ReadRepeaterBook(files, null, null));
+        Assert.Equal(4, store.All.Count);
+    }
 }

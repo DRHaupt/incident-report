@@ -158,6 +158,19 @@ public sealed class RepeaterStore
         return items.Count;
     }
 
+    /// <summary>As <see cref="ReplaceImport"/> for a list read from several files: each <see cref="Repeater.SourceName"/> group replaces its own earlier import.</summary>
+    public int ReplaceImports(RepeaterSource source, IReadOnlyCollection<Repeater> items)
+    {
+        var groups = items.GroupBy(r => r.SourceName, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var g in groups)
+            _store.Items.RemoveAll(r => r.Source == source && string.Equals(r.SourceName, g.Key, StringComparison.OrdinalIgnoreCase));
+        foreach (var r in items)
+            r.Source = source;
+        _store.Items.AddRange(items);
+        _store.Save();
+        return items.Count;
+    }
+
     public int RemoveSource(RepeaterSource source)
     {
         var n = _store.Items.RemoveAll(r => r.Source == source);
@@ -192,6 +205,8 @@ public static class RepeaterImport
         var header = rows[0].Select(h => Regex.Replace(h.Trim().ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim()).ToList();
         if (header.Contains("duplex") && (header.Contains("rtonefreq") || header.Contains("tone")))
             return ReadChirp(rows, header, locate, warnings);
+        if (IsRepeaterBookCsv(header))
+            return ReadRepeaterBook(new[] { path }, locate, warnings);
         int Col(params string[] names)
         {
             foreach (var n in names)
@@ -385,6 +400,179 @@ public static class RepeaterImport
                 Notes = string.Join(" · ", new[] { S(e, "Use"), S(e, "Notes") }.Where(x => x.Length > 0 && x != "OPEN"))
             });
         }
+        return list;
+    }
+
+    /// <summary>A placemark from RepeaterBook's KML (Google Earth) export: the exact site of one repeater.</summary>
+    public sealed record RepeaterBookSpot(string CallSign, double OutputMHz, char OffsetSign, string Tone, double Lat, double Lon, string City, bool OnAir);
+
+    /// <summary>RepeaterBook's general CSV export (Output Freq, Input Freq, Offset, Uplink Tone, Downlink Tone, Call, Location, State, Modes, Digital Access).</summary>
+    public static bool IsRepeaterBookCsv(IReadOnlyList<string> normalizedHeader) =>
+        normalizedHeader.Contains("output freq") && normalizedHeader.Contains("uplink tone") && normalizedHeader.Contains("modes");
+
+    /// <summary>Reads the placemarks of a RepeaterBook KML export, in file order.</summary>
+    public static List<RepeaterBookSpot> ReadRepeaterBookKml(string path)
+    {
+        var doc = System.Xml.Linq.XDocument.Load(path);
+        var list = new List<RepeaterBookSpot>();
+        foreach (var pm in doc.Descendants().Where(e => e.Name.LocalName == "Placemark"))
+        {
+            string Child(string name) => pm.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim() ?? "";
+            var coords = Child("coordinates").Split(',');
+            if (coords.Length < 2 || !double.TryParse(coords[0], NumberStyles.Float, Inv, out var lon) || !double.TryParse(coords[1], NumberStyles.Float, Inv, out var lat))
+                continue;
+            var lines = Regex.Split(Child("description"), @"<br\s*/?>", RegexOptions.IgnoreCase).Select(l => System.Net.WebUtility.HtmlDecode(Regex.Replace(l, "<[^>]+>", "")).Trim()).ToList();
+            // "444.900000+ 131.8": frequency, shift sign (+, - or s for split), then the access tone if any.
+            var m = lines.Select(l => Regex.Match(l, @"^(\d+\.\d+)\s*([-+s]?)\s*(.*)$")).FirstOrDefault(x => x.Success) ?? Match.Empty;
+            var freq = m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, Inv, out var f) ? f : 0;
+            var sign = m.Success && m.Groups[2].Value.Length > 0 ? m.Groups[2].Value[0] : ' ';
+            var onAir = !lines.Any(l => l.StartsWith("On-air:", StringComparison.OrdinalIgnoreCase) && l.EndsWith("No", StringComparison.OrdinalIgnoreCase));
+            list.Add(new RepeaterBookSpot(Child("name").ToUpperInvariant(), freq, sign, m.Success ? NormalizeTone(m.Groups[3].Value) : "", lat, lon, lines.FirstOrDefault() ?? "", onAir));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// RepeaterBook's general CSV export, with the matching KML export for positions (the CSV has none). Pick the CSV and
+    /// KML of the same selection together (several regions at once are fine). Each CSV row takes its site from the KML
+    /// placemark for the same call sign and frequency; rows without one are placed by town with <paramref name="locate"/>
+    /// (marked approximate) or left out. A KML on its own also imports (frequency and standard shift, no tones).
+    /// Each repeater's <see cref="Repeater.SourceName"/> is "RepeaterBook &lt;province&gt;", so importing a newer export
+    /// of the same province replaces the older one.
+    /// </summary>
+    public static List<Repeater> ReadRepeaterBook(IEnumerable<string> paths, Func<string, (GeoPoint Point, string Place)?>? locate, List<string>? warnings)
+    {
+        var files = paths.ToList();
+        var kmls = files.Where(p => p.EndsWith(".kml", StringComparison.OrdinalIgnoreCase)).Select(ReadRepeaterBookKml).ToList();
+        var csvs = files.Where(p => !p.EndsWith(".kml", StringComparison.OrdinalIgnoreCase)).ToList();
+        static string Key(string call, double mhz) => $"{call.Trim().ToUpperInvariant()}|{mhz.ToString("0.0000", CultureInfo.InvariantCulture)}";
+        // Spots not yet used, by call sign and frequency (a repeater listed twice keeps its two sites in order).
+        var byKey = new Dictionary<string, Queue<RepeaterBookSpot>>();
+        foreach (var spot in kmls.SelectMany(k => k))
+        {
+            var k = Key(spot.CallSign, spot.OutputMHz);
+            if (!byKey.TryGetValue(k, out var q))
+                byKey[k] = q = new Queue<RepeaterBookSpot>();
+            q.Enqueue(spot);
+        }
+        var list = new List<Repeater>();
+        if (csvs.Count == 0)
+        {
+            foreach (var spot in kmls.SelectMany(k => k).Where(s => s.OutputMHz > 0))
+            {
+                double? input = spot.OffsetSign is '+' or '-' && ParseOffset(spot.OffsetSign.ToString(), spot.OutputMHz) is { } off ? Math.Round(spot.OutputMHz + off, 5) : null;
+                list.Add(new Repeater
+                {
+                    Lat = spot.Lat, Lon = spot.Lon, OutputMHz = spot.OutputMHz, InputMHz = input, Tone = spot.Tone, CallSign = spot.CallSign, Name = spot.City,
+                    SourceName = "RepeaterBook (map file)",
+                    Notes = string.Join(" · ", new[] { spot.OnAir ? "" : "Listed as off the air", spot.OffsetSign == 's' ? "Split frequencies: check the input in RepeaterBook" : "" }.Where(x => x.Length > 0))
+                });
+            }
+            return list;
+        }
+        if (kmls.Count == 0 && locate == null)
+            throw new InvalidDataException("RepeaterBook's CSV has no positions. Choose it together with the KML (Google Earth) export of the same selection.");
+        var unplaced = 0;
+        foreach (var path in csvs)
+        {
+            var rows = Csv.Parse(File.ReadAllText(path));
+            if (rows.Count < 2)
+                throw new InvalidDataException($"{Path.GetFileName(path)} has no data rows.");
+            var header = rows[0].Select(h => Regex.Replace(h.Trim().ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim()).ToList();
+            if (!IsRepeaterBookCsv(header))
+                throw new InvalidDataException($"{Path.GetFileName(path)} isn't RepeaterBook's CSV export (choose \"CSV\" on RepeaterBook's export page).");
+            int Col(string n) => header.IndexOf(n);
+            int output = Col("output freq"), input = Col("input freq"), up = Col("uplink tone"), down = Col("downlink tone"), call = Col("call"),
+                location = Col("location"), county = Col("county"), state = Col("state"), modes = Col("modes"), access = Col("digital access");
+            string Get(List<string> row, int i) => i >= 0 && i < row.Count ? System.Net.WebUtility.HtmlDecode(Regex.Replace(row[i], @"\s+", " ")).Trim() : "";
+            for (var r = 1; r < rows.Count; r++)
+            {
+                var row = rows[r];
+                if (row.All(string.IsNullOrWhiteSpace))
+                    continue;
+                if (ParseMHz(Get(row, output)) is not { } outMHz)
+                {
+                    warnings?.Add($"{Path.GetFileName(path)} row {r + 1}: skipped (no frequency).");
+                    continue;
+                }
+                var sign = Get(row, Col("offset"));
+                var callSign = Get(row, call).ToUpperInvariant();
+                var site = Get(row, location);
+                var province = Get(row, state);
+                double? inMHz = ParseMHz(Get(row, input));
+                if (inMHz == null && ParseOffset(sign, outMHz) is { } off)
+                    inMHz = Math.Round(outMHz + off, 5);
+
+                // Modes: the radio modes become the mode; linking systems go in the notes.
+                var tokens = Get(row, modes).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var radio = new List<string>();
+                var links = new List<string>();
+                foreach (var t in tokens)
+                {
+                    switch (t.ToUpperInvariant())
+                    {
+                        case "FM": radio.Add("FM"); break;
+                        case "DSTAR": case "D-STAR": radio.Add("D-STAR"); break;
+                        case "DMR": radio.Add("DMR"); break;
+                        case "P-25": case "P25": radio.Add("P25"); break;
+                        case "NXDN": radio.Add("NXDN"); break;
+                        case "FUSION": radio.Add("Fusion"); break;
+                        default: links.Add(t); break; // AllStar, EchoLink, IRLP, WIRES-X…
+                    }
+                }
+                if (radio.Count == 0)
+                    radio.Add("FM");
+                var digitalCode = Get(row, access);
+                var upTone = NormalizeTone(Get(row, up));
+                var downTone = NormalizeTone(Get(row, down));
+                var tone = upTone;
+                var notes = new List<string>();
+                if (radio[0] == "DMR" && digitalCode.Length > 0)
+                    tone = "CC " + digitalCode;
+                else if (radio[0] == "P25" && digitalCode.Length > 0)
+                    tone = "NAC " + digitalCode;
+                else if (digitalCode.Length > 0 && radio.Contains("DMR"))
+                    notes.Add("DMR colour code " + digitalCode);
+                else if (digitalCode.Length > 0 && radio.Contains("P25"))
+                    notes.Add("P25 NAC " + digitalCode);
+                if (downTone.Length > 0)
+                    notes.Add(downTone == upTone ? "Tone squelch (TSQL) works" : $"Repeater sends {downTone} (for tone squelch)");
+                if (links.Count > 0)
+                    notes.Add("Linked: " + string.Join(", ", links));
+
+                var lat = 0.0;
+                var lon = 0.0;
+                var located = "";
+                var onAir = true;
+                if (byKey.TryGetValue(Key(callSign, outMHz), out var q) && q.Count > 0)
+                {
+                    var spot = q.Dequeue();
+                    (lat, lon, onAir) = (spot.Lat, spot.Lon, spot.OnAir);
+                }
+                else if (locate?.Invoke(string.Join(", ", new[] { site.Split(" - ")[0], Get(row, county), site }.Where(x => x.Length > 0))) is { } guess)
+                    (lat, lon, located) = (guess.Point.Lat, guess.Point.Lon, guess.Place);
+                else
+                {
+                    unplaced++;
+                    continue;
+                }
+                if (!onAir)
+                    notes.Insert(0, "Listed as off the air");
+                list.Add(new Repeater
+                {
+                    Lat = lat, Lon = lon, OutputMHz = outMHz, InputMHz = inMHz, Tone = tone, Mode = string.Join(" / ", radio.Distinct()),
+                    CallSign = callSign, Name = site,
+                    SourceName = province.Length > 0 ? "RepeaterBook " + province : "RepeaterBook " + Path.GetFileNameWithoutExtension(path),
+                    Notes = Approx(string.Join(" · ", notes), located)
+                });
+            }
+        }
+        if (kmls.Count == 0 && locate != null)
+            warnings?.Add("No KML file was chosen with the CSV, so repeaters are placed at the centre of their town. Choose the CSV and the KML (Google Earth) export together for exact sites.");
+        if (unplaced > 0)
+            warnings?.Add(kmls.Count == 0
+                ? $"{unplaced} repeater(s) were left out: the CSV has no positions. Choose the KML (Google Earth) export of the same selection together with the CSV."
+                : $"{unplaced} repeater(s) had no site in the KML file and no town in the installed map data, so they were left out.");
         return list;
     }
 
