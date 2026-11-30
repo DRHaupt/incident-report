@@ -175,7 +175,7 @@ public sealed class ReportEditorForm : Form
     private sealed class FieldPage : Panel
     {
         protected override Point ScrollToControl(Control activeControl) =>
-            new(DisplayRectangle.X, base.ScrollToControl(activeControl).Y);
+            new(AutoScrollPosition.X, base.ScrollToControl(activeControl).Y);
     }
 
     private void DrawNavItem(object? sender, DrawItemEventArgs e)

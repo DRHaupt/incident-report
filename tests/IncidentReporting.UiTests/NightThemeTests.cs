@@ -128,7 +128,7 @@ public class NightThemeTests
                 Assert.All(All(editor).OfType<DateTimePicker>(), p => Assert.IsType<ThemedDateTimePicker>(p));
                 // The visible section page shows its labels: it isn't scrolled sideways to reach a wide field.
                 var page = All(editor).OfType<Panel>().First(p => p.Visible && p.AutoScroll && p.Controls.OfType<TableLayoutPanel>().Any());
-                Assert.Equal(0, page.DisplayRectangle.X);
+                Assert.Equal(0, page.AutoScrollPosition.X); // DisplayRectangle.X includes the page padding
                 Shot(editor, "report-night-150");
 
                 // Same windows in Daylight and back, live.
