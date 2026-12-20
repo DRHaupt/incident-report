@@ -488,6 +488,7 @@ staging areas) on every map, from the internet, from a radio, or both:
   for one-tap **Roll back**.
 * **Vehicles without internet**: *Export USB package* on a connected PC, *Install from USB* on the vehicle.
 * **AED registries**: import CSV, Excel, GeoJSON, KML/KMZ or GPX (merged by location, each row's source kept, re-applied after updates). Sites with only an address are placed with the offline address search and marked approximate; the rest are listed for checking.
+* **Shared data server**: turn it on to download the AED lists, cell coverage, repeaters and event files your team uploads to the Field Map web server's Manage page, instead of importing them on every PC. Checked at start-up, every six hours and on demand; what the PC imported itself is left alone. See [docs/FIELDMAP-WEB.md](docs/FIELDMAP-WEB.md#shared-files-manage-page).
 
 The same pipeline runs from the command line (`publish/MapBuilder`):
 

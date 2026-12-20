@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Shared files · Field Map</title>
+  <meta name="description" content="Upload the AED lists, cell coverage, repeaters and event files this Field Map server shares with phones and PCs.">
+  <meta name="theme-color" content="#12161c">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    :root {
+      --bg: #f4f6f8; --card: #fff; --text: #111; --muted: #4a525b; --line: #d5dae0; --btn: #e9edf1; --accent: #0050e0;
+      --accent-text: #fff; --danger: #c00000; --ok: #1d7a35; --warn-bg: #fff1cc; --warn-text: #5a3a00; --radius: 12px;
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12161c; --card: #1a2028; --text: #eef0f2; --muted: #a2abb5; --line: #2b323c; --btn: #252c36; --accent: #2f81f7;
+        --danger: #f0605a; --ok: #5cc879; --warn-bg: #3a2a10; --warn-text: #ffcf70; color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.45; }
+    main { max-width: 860px; margin: 0 auto; padding: 16px 16px 64px; }
+    header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 8px 0 16px; }
+    header h1 { font-size: 1.45rem; margin: 0; flex: 1 1 auto; }
+    h2 { font-size: 1.1rem; margin: 0 0 4px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin: 0 0 16px; }
+    .muted { color: var(--muted); font-size: .92rem; }
+    .warn { background: var(--warn-bg); color: var(--warn-text); padding: 8px 12px; border-radius: 8px; }
+    .err { color: var(--danger); }
+    button, .btn { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; min-height: 44px; background: var(--btn); color: var(--text); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+    button.primary { background: var(--accent); color: var(--accent-text); }
+    button.danger { color: var(--danger); background: transparent; padding: 8px 10px; min-height: 40px; }
+    button:disabled { opacity: .5; cursor: default; }
+    input[type=text], input[type=password], select { font: inherit; padding: 10px 12px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); width: 100%; }
+    label { display: block; font-size: .92rem; margin: 10px 0 4px; color: var(--muted); }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+    ul.items { list-style: none; padding: 0; margin: 12px 0 0; border-top: 1px solid var(--line); }
+    ul.items li { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    ul.items li .grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    progress { width: 100%; height: 10px; margin-top: 10px; }
+    .jobs li { display: block !important; }
+    .state { font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+    .state.done { color: var(--ok); } .state.failed { color: var(--danger); } .state.running, .state.queued { color: var(--accent); }
+    .log { white-space: pre-wrap; font-size: .88rem; color: var(--muted); margin: 4px 0 0; }
+    .signin { max-width: 420px; }
+    a { color: var(--accent); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Shared files</h1>
+      <a class="btn" href="./">Open the map</a>
+      <button id="signout" type="button" hidden>Sign out</button>
+    </header>
+    <div id="app"><p class="muted">Loading…</p></div>
+  </main>
+  <script type="module" src="js/manage.js"></script>
+</body>
+</html>

@@ -108,6 +108,8 @@ works (see the end of step 3).
 | Setting | Meaning |
 |---|---|
 | `AccessCode` | When set, each phone must enter this code once. Changing it signs every phone out. Set one whenever the server is reachable from the internet (e.g. through the tunnel), especially with event files. |
+| `AdminCode` | Password for the **Manage** page (`https://your-name/manage.html`), where AED lists, cell coverage, repeaters and event files are uploaded. Empty: the page is off. Use a different password from `AccessCode`. |
+| `MaxSharedUploadMb` | Largest file the Manage page accepts. Default 2048. |
 | `Regions` | Only serve these regions, e.g. `["bc"]`. Empty: every installed region. |
 | `EventsDir` | Folder of shared event files. Default `/var/lib/fieldmap/events`. |
 | `AppOrigins` | Lets the [installed iOS and Android apps](FIELDMAP-MOBILE.md) use this server. Default: both apps. `[]` refuses them. |
@@ -231,14 +233,43 @@ heard for longer are left off the map, default 60) and `TrackMinutes` (60). `jou
 connection and the filter in use. On the phones: Layers → APRS stations (on by default) shows the connection status and
 turns the layer off; tap a station for its details and a link to aprs.fi.
 
-## Event files
+## Shared files (Manage page)
 
-- **Shared with everyone:** copy KML, KMZ, GPX, GeoJSON or CSV files into `/var/lib/fieldmap/events`. Phones see
-  them on the next start (or More → Check for new data). Remove a file to take it off.
+AED lists, cell coverage, repeaters and event files are kept on the server and shared: phones see them on the map, and
+Field Map on PCs downloads them when *Map data → Shared data server* is turned on. Upload and remove them on the
+**Manage page**:
+
+1. Set an admin password: `"AdminCode": "…"` in `/etc/fieldmap-web/appsettings.json`, then
+   `sudo systemctl restart fieldmap-web`.
+2. Open `https://your-name/manage.html` (or on a phone: More → **Manage shared files**). Sign in with the access code
+   (if there is one), then the admin password.
+3. Upload a file under its kind. Large files go up in 16 MB pieces, so the Cloudflare tunnel's 100 MB limit doesn't
+   matter. Each upload is processed in turn; *Recent changes* shows what happened.
+
+| Kind | Files | What happens |
+|---|---|---|
+| AED lists | CSV, Excel, GeoJSON, KML/KMZ, GPX | Sites with only a street address are placed with the server's offline address search and marked approximate. The ones that can't be placed can be downloaded from the list to fix and upload again. Phones see the change after **Rebuild map data** (on the page) or the next nightly update; PCs at their next check, after their own rebuild. |
+| Cell coverage | KML, KMZ, GeoJSON | All the coverage files listed are combined into one layer, clipped to the installed regions. A layer built earlier with `MapBuilder coverage` is replaced at the first upload, so upload the original file here as well. |
+| Repeaters | CSV, or `repeaters.json` from a Field Map PC | Stored per file: uploading the same file name again replaces those repeaters. RepeaterBook exports are refused, and RepeaterBook entries in a `repeaters.json` are left out: RepeaterBook's terms don't allow passing their data on. |
+| Event files | KML, KMZ, GPX, GeoJSON, CSV | First-aid posts, routes, areas. Phones list them under Layers; PCs add them as layers. |
+
+The files stay where MapBuilder keeps them (`/var/lib/fieldmap/imports/aed`, `imports/coverage`, `repeaters.json`,
+`events/`), so the commands below still work and their results are shared too.
+
+**On a PC:** Field Map → *Map data* → *Shared data server* → **Set up…**: the server address phones use and the
+access code. Field Map checks a few seconds after it starts, every six hours, and with **Get updates now**. Coverage,
+repeaters and event files take effect at once. AED lists need the map data rebuilt (a few minutes per region): Field
+Map offers it, or use **Rebuild with server AEDs**. What was imported on the PC itself is never touched; files removed
+on the server are removed from the PC.
+
+### Event files
+
+- **Shared with everyone:** upload them on the Manage page, or copy KML, KMZ, GPX, GeoJSON or CSV files into
+  `/var/lib/fieldmap/events`. Phones see them on the next start (or More → Check for new data).
 - **On one phone only:** Layers → Add a file from this phone. The server converts it and keeps nothing; the phone
   stores it.
 
-## Satellite imagery
+### Satellite imagery
 
 Layers → **Base map** → *Satellite* or *Hybrid* (imagery with roads and labels) when the phone has a connection.
 The server fetches the imagery for the phones, so it works through the tunnel and behind the access code. Nothing is
@@ -251,9 +282,10 @@ it. Without signal, the map shows instead.
 - For a source that needs a key (e.g. your organisation's ArcGIS token), add it on the server only:
   `"ImageryKeys": { "esri-world-imagery-export": "<token>" }` in `appsettings.json`.
 
-## AED lists
+### AED lists from the command line
 
-Copy the list (Excel, CSV, GeoJSON, KML/KMZ or GPX) to the server and run, after the region is installed:
+The Manage page does the same. Copy the list (Excel, CSV, GeoJSON, KML/KMZ or GPX) to the server and run, after the
+region is installed:
 
 ```sh
 sudo -u fieldmap /opt/fieldmap-web/mapbuilder/MapBuilder aed --data /var/lib/fieldmap --file AED_Locations.xlsx --rebuild
@@ -266,7 +298,7 @@ checking. The placed sites are merged into every later build, including the week
 they appear at the next update. Don't just copy the list into `imports/aed`: builds skip sites without
 coordinates, so address-only sites would be left out.
 
-## Cell coverage and repeaters
+### Cell coverage and repeaters from the command line
 
 - Cell coverage: copy the coverage file to the server and run
   `sudo -u fieldmap /opt/fieldmap-web/mapbuilder/MapBuilder coverage --data /var/lib/fieldmap --file coverage.geojson`.

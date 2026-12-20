@@ -37,6 +37,8 @@ public static class AppServices
     private static FileSystemWatcher? _repeaterWatcher;
     private static System.Windows.Forms.Timer? _repeaterReload;
     public static RegionCatalog Catalog { get; private set; } = new();
+    /// <summary>Files from the shared data server (Field Map web server), when turned on.</summary>
+    public static SharedSyncService? SharedFiles { get; private set; }
 
     /// <summary>Problems found at start-up (data folder unavailable, damaged data) to show once.</summary>
     public static List<string> StartupMessages { get; } = new();
@@ -186,9 +188,14 @@ public static class AppServices
         Imagery = new ImageryService(Settings, Core.Imagery.ImageryCatalog.LoadOrEmpty(Path.Combine(ContentFolder, "imagery-sources.json")), () => Store.Root);
         Imagery.Apply();
 
+        SharedFiles = new SharedSyncService(Settings);
+        if (Settings.UseSharedServer && SharedFiles.RebuildPending)
+            StartupMessages.Add("AED lists from the shared data server aren't on the map yet: open Map data and choose Rebuild with server AEDs.");
+
         Clock.Tick += (_, _) =>
         {
             Aprs.Tick();
+            SharedFiles?.Tick();
             Imagery.Tick();
             ClockTick?.Invoke(null, EventArgs.Empty);
         };

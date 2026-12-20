@@ -36,5 +36,17 @@ public sealed class WebOptions
     /// <summary>Live hazards: road events, wildfires, evacuations, weather alerts. On unless Live.Enabled is false.</summary>
     public LiveOptions Live { get; set; } = new();
 
+    /// <summary>
+    /// Password for the Manage page (uploading and removing shared files: AED lists, cell coverage, repeaters, event
+    /// files, and rebuilding the map). Empty: shared files can be downloaded but not changed from the web.
+    /// </summary>
+    public string? AdminCode { get; set; }
+
+    /// <summary>Largest shared file that can be uploaded on the Manage page, in megabytes (sent in pieces).</summary>
+    public int MaxSharedUploadMb { get; set; } = 2048;
+
+    /// <summary>Region catalogue used when the Manage page rebuilds the map (the one MapBuilder uses).</summary>
+    public string Catalog { get; set; } = "/opt/fieldmap-web/mapbuilder/regions.json";
+
     public string EventsFolder => string.IsNullOrWhiteSpace(EventsDir) ? Path.Combine(DataDir, "events") : EventsDir;
 }

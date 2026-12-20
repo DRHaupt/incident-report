@@ -12,7 +12,7 @@ Environment=ASPNETCORE_URLS=http://127.0.0.1:5080
 Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=false
 Restart=always
 RestartSec=5
-# Hardening: the server only needs the data folder (it reads it; SQLite may keep small lock files there).
+# Hardening: the server only needs the data folder (map data, plus the files uploaded on its Manage page).
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

@@ -547,6 +547,8 @@ export function moreView() {
         ...app.info.regions.map((r) => row({ title: r.name, detail: `Data ${r.dataDate ?? 'unknown'} · version ${r.version}${r.isSample ? ' · SAMPLE DATA' : ''}`, onClick: () => fitTo(r.bounds) })),
         ...app.info.problems.map((p) => note(p, 'warn')),
         h('div', { class: 'actions' }, button('Check for new data', async () => { await loadInfoAgain(); })),
+        row({ title: 'Manage shared files', detail: 'Upload AED lists, cell coverage, repeaters and event files for every phone and PC. Needs the admin password.', badge: '⇪', color: '#5c7cfa',
+          onClick: () => window.open((native ? serverBase().replace(/\/$/, '') + '/' : '') + 'manage.html', '_blank', 'noopener') }),
         heading('About'),
         note('Field Map for phones. Map data © OpenStreetMap contributors and other open data listed in Field Map’s data sources. Facility locations, hours and phone numbers can be out of date: confirm with dispatch.', 'muted'));
     }

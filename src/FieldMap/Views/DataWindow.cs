@@ -1,7 +1,9 @@
 using System.Text;
 using FieldMap.Core.Data;
 using FieldMap.Core.Sample;
+using FieldMap.Core.SharedData;
 using FieldMap.Framework;
+using FieldMap.Services;
 using Shared;
 using Shared.UI;
 
@@ -36,7 +38,89 @@ public sealed class DataWindow : ToolWindow
         _progressPanel.Controls.Add(cancel);
         Body.Controls.Add(_stack);
         Body.Controls.Add(_progressPanel);
+        if (AppServices.SharedFiles is { } shared)
+        {
+            shared.Changed += OnSharedChanged;
+            Disposed += (_, _) => shared.Changed -= OnSharedChanged;
+        }
         Build();
+    }
+
+    private void OnSharedChanged(object? sender, EventArgs e)
+    {
+        if (!IsDisposed && !_busy)
+            Build();
+    }
+
+    private void SharedServerSection()
+    {
+        var s = AppServices.Settings;
+        var shared = AppServices.SharedFiles;
+        Line("Shared data server", FontRole.Heading);
+        if (!s.UseSharedServer || shared == null)
+        {
+            Line("Off. Turn it on to get the AED lists, cell coverage, repeaters and event files your team uploads to the Field Map web server (its Manage page), instead of importing each file on every PC.", FontRole.Normal, Brand.Muted);
+            Row(Button("Set up…", ButtonStyle.Secondary, ShowSharedServerDialog));
+            return;
+        }
+        var state = shared.State;
+        Line(s.SharedServerUrl, FontRole.Bold);
+        var counts = state.Applied.Keys.GroupBy(k => k.Split('/')[0]).ToDictionary(g => g.Key, g => g.Count());
+        var have = new List<string>();
+        if (counts.GetValueOrDefault(SharedKinds.Aed) is var a and > 0) have.Add($"{a} AED list{(a == 1 ? "" : "s")}");
+        if (state.HasCoverage) have.Add("cell coverage");
+        if (state.RepeaterIds.Count > 0) have.Add($"{state.RepeaterIds.Count:N0} repeater{(state.RepeaterIds.Count == 1 ? "" : "s")}");
+        if (counts.GetValueOrDefault(SharedKinds.Events) is var ev and > 0) have.Add($"{ev} event file{(ev == 1 ? "" : "s")}");
+        Line(have.Count > 0 ? "From the server: " + string.Join(", ", have) + "." : "Nothing downloaded from the server yet.", FontRole.Normal, Brand.Muted);
+        Line(shared.Busy ? "Checking the server…" :
+             state.LastCheckUtc is { } last ? $"Last checked {last.ToLocalTime():yyyy-MM-dd HH:mm}: {state.LastResult}" : "Not checked yet.",
+             FontRole.Normal, state.LastResult.StartsWith("Couldn't", StringComparison.Ordinal) ? Brand.Danger : Brand.Muted);
+        if (shared.RebuildPending)
+            Line("⚠ AED lists from the server aren't on the map until the map data is rebuilt (a few minutes per region).", FontRole.Bold, Brand.Danger);
+        var buttons = new List<Button> { Button("Get updates now", ButtonStyle.Primary, () => _ = SyncSharedAsync()) };
+        if (shared.RebuildPending)
+            buttons.Add(Button("Rebuild with server AEDs", ButtonStyle.Primary, () => _ = RebuildForAedsAsync()));
+        buttons.Add(Button("Server settings…", ButtonStyle.Secondary, ShowSharedServerDialog));
+        Row(buttons.ToArray());
+        if (shared.Busy)
+            foreach (var b in buttons.Take(buttons.Count - 1))
+                b.Enabled = false;
+    }
+
+    private void ShowSharedServerDialog()
+    {
+        using var d = new SharedServerDialog();
+        if (d.ShowDialog(this) == DialogResult.OK)
+            Build();
+    }
+
+    private async Task SyncSharedAsync()
+    {
+        if (AppServices.SharedFiles is not { } shared)
+            return;
+        SetBusy(true, "Checking the shared data server…");
+        _cancel = new CancellationTokenSource();
+        try
+        {
+            var result = await shared.SyncAsync(Progress(), _cancel.Token);
+            var log = result == null ? "Already checking; try again in a moment." : string.Join("\n", result.Log);
+            Finish(log, reload: false);
+            if (result is { AedChanged: true } && !IsDisposed &&
+                MessageBox.Show(this, "New or changed AED lists came from the server. Rebuild the map data now so they show? (A few minutes per region; the map stays usable.)",
+                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                await RebuildForAedsAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException or UnauthorizedAccessException or InvalidDataException or ArgumentException or System.Text.Json.JsonException)
+        {
+            Finish(ex is OperationCanceledException ? "Cancelled." : shared.State.LastResult, reload: false);
+        }
+    }
+
+    private async Task RebuildForAedsAsync()
+    {
+        SetBusy(true, "Merging AEDs…");
+        var (any, log) = await SharedSyncService.RebuildAsync(Progress());
+        Finish(string.Join("\n", log), reload: any);
     }
 
     protected override void OnMapDataChanged() => Build();
@@ -164,6 +248,8 @@ public sealed class DataWindow : ToolWindow
             }));
         }
         Row(Button("Install imagery package…", ButtonStyle.Secondary, InstallImagery));
+
+        SharedServerSection();
 
         Line("Cell coverage (LTE / 5G)", FontRole.Heading);
         var cell = AppServices.Data.CellCoverage;
@@ -529,28 +615,8 @@ public sealed class DataWindow : ToolWindow
         var log = new List<string> { $"Imported {aeds.Count:N0} AED sites from {Path.GetFileName(d.FileName)}. They are merged into every future build." };
         if (notPlacedFile != null)
             log.Add($"{notPlaced.Count:N0} sites without a position are listed in {notPlacedFile}. Add latitude/longitude there (or install the province's map data) and import that file again.");
-        var any = false;
-        var progress = Progress();
-        foreach (var id in AppServices.Store.InstalledRegions().ToList())
-        {
-            var service = Service;
-            if (id == SampleRegion.RegionId)
-            {
-                var r = await Task.Run(() => service.InstallSample(progress));
-                log.Add($"Sample: {r.Message}");
-                any |= r.Success;
-            }
-            else if (AppServices.Catalog.Find(id) is { } def && service.CachedSources(def) is { } files)
-            {
-                var r = await Task.Run(() => service.BuildAndPublish(def, files, progress, CancellationToken.None));
-                log.Add($"{def.Name}: {r.Message}");
-                any |= r.Success;
-            }
-            else
-            {
-                log.Add($"{id}: the source downloads are not on this computer; the AEDs will be merged at the next Update map data.");
-            }
-        }
+        var (any, rebuilt) = await SharedSyncService.RebuildAsync(Progress());
+        log.AddRange(rebuilt);
         Finish(string.Join("\n", log), reload: any);
     }
 

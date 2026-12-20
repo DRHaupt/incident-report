@@ -23,6 +23,12 @@ public sealed class MapSettings : ILocationSettings
     /// <summary>Where map data is kept (may be a second drive or SD card). Empty = %LOCALAPPDATA%\FieldMap\MapData.</summary>
     public string DataFolder { get; set; } = "";
 
+    /// <summary>Pull AED lists, cell coverage, repeaters and event files from a Field Map web server (Map data window).</summary>
+    public bool UseSharedServer { get; set; }
+    public string SharedServerUrl { get; set; } = "";
+    /// <summary>The server's access code, if it has one (the same code phones use).</summary>
+    public string SharedServerCode { get; set; } = "";
+
     // Position source (shared settings shape with Field Toolkit)
     public LocationSourceKind LocationSource { get; set; } = LocationSourceKind.Windows;
     public string SerialPortName { get; set; } = "";

@@ -171,6 +171,19 @@ public sealed class RepeaterStore
         return items.Count;
     }
 
+    /// <summary>
+    /// Replaces a set brought in from elsewhere (the shared data server): removes the repeaters with
+    /// <paramref name="previousIds"/> and any with the same ids as <paramref name="items"/>, then adds the items.
+    /// </summary>
+    public void ReplaceById(IEnumerable<string> previousIds, IReadOnlyCollection<Repeater> items)
+    {
+        var drop = new HashSet<string>(previousIds);
+        drop.UnionWith(items.Select(r => r.Id));
+        _store.Items.RemoveAll(r => drop.Contains(r.Id));
+        _store.Items.AddRange(items);
+        _store.Save();
+    }
+
     public int RemoveSource(RepeaterSource source)
     {
         var n = _store.Items.RemoveAll(r => r.Source == source);

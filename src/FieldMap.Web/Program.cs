@@ -18,6 +18,9 @@ builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<MapHost>();
 builder.Services.AddSingleton<EventFiles>();
 builder.Services.AddSingleton<AccessGate>();
+builder.Services.AddSingleton<AdminGate>();
+builder.Services.AddSingleton<SharedLibrary>();
+builder.Services.AddSingleton<SharedJobs>();
 builder.Services.AddSingleton<ImageryProxy>();
 builder.Services.AddSingleton<Team>();
 builder.Services.AddSingleton<AprsHub>();
@@ -67,6 +70,7 @@ app.UseResponseCompression();
 app.UseCors(); // before the access gate: the app's browser asks permission (OPTIONS) without the sign-in
 
 var gate = app.Services.GetRequiredService<AccessGate>();
+var admin = app.Services.GetRequiredService<AdminGate>();
 app.Use(async (http, next) =>
 {
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -75,6 +79,12 @@ app.Use(async (http, next) =>
     {
         http.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await http.Response.WriteAsJsonAsync(new { error = "code" });
+        return;
+    }
+    if (AdminGate.IsProtectedPath(http.Request.Path) && !admin.IsAdmin(http))
+    {
+        http.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await http.Response.WriteAsJsonAsync(new { error = "admin" });
         return;
     }
     await next();
@@ -100,6 +110,7 @@ AprsApi.Map(app);
 LiveApi.Map(app);
 HazmatApi.Map(app);
 FirstAidApi.Map(app);
+SharedApi.Map(app);
 app.Services.GetRequiredService<MapHost>(); // load the data at start-up, not on the first request
 app.Run();
 
