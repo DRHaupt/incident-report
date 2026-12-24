@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <title>Field Map</title>
-  <meta name="description" content="Field Map for phones: offline-ready map, search, nearest services and directions.">
+  <title>Field Toolkit</title>
+  <meta name="description" content="Field Toolkit for phones: map, hazmat, first aid, incident reports, timers, checklists, kit, radio and location.">
   <meta name="theme-color" content="#12161c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -21,6 +21,9 @@
   <div id="map" aria-label="Map"></div>
 
   <header id="top">
+    <button id="btn-home" type="button" aria-label="Home: all tools">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+    </button>
     <button id="search-pill" type="button" aria-label="Search">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <span>Search address, place, MGRS…</span>
@@ -42,6 +45,9 @@
   <section id="panel" aria-hidden="true" aria-label="Panel">
     <div class="panel-grab" aria-hidden="true"><span></span></div>
     <div class="panel-head">
+      <button class="panel-home icon-btn" type="button" aria-label="Home" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+      </button>
       <button class="panel-back icon-btn" type="button" aria-label="Back" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
       </button>
@@ -68,6 +74,8 @@
       <button type="button" data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg><span>More</span></button>
     </nav>
   </div>
+
+  <main id="home" hidden aria-label="Field Toolkit"></main>
 
   <div id="toast" role="status" aria-live="polite"></div>
 

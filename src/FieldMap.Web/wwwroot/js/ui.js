@@ -82,11 +82,13 @@ export class Panel {
     this.title = root.querySelector('.panel-title');
     this.body = root.querySelector('.panel-body');
     this.backBtn = root.querySelector('.panel-back');
+    this.homeBtn = root.querySelector('.panel-home');
     this.stack = [];
     this.onClose = onClose;
     this.onResize = onResize;
     root.querySelector('.panel-close').addEventListener('click', () => this.close());
     this.backBtn.addEventListener('click', () => this.back());
+    this.homeBtn?.addEventListener('click', () => { this.close(); this.onHome?.(); });
     this.#dragToResize(root.querySelector('.panel-grab'));
   }
 
@@ -127,7 +129,9 @@ export class Panel {
     const v = this.current;
     this.title.textContent = v.title;
     this.backBtn.hidden = this.stack.length <= 1;
-    this.root.querySelector('.panel-close').hidden = !!v.locked;
+    // Tools opened from the home screen: a Home button instead of Close, on every page of the tool.
+    if (this.homeBtn) this.homeBtn.hidden = !this.stack[0]?.home;
+    this.root.querySelector('.panel-close').hidden = !!v.locked || !!this.stack[0]?.home;
     this.body.replaceChildren();
     this.body.scrollTop = 0;
     v.render(this.body);

@@ -5,6 +5,7 @@ const KEY = 'fieldmap.settings.v1';
 
 export const DEFAULTS = {
   theme: 'standard',
+  startHome: true,         // open on the home screen (all tools) rather than the map
   coordFormat: 'dec',
   layers: null,            // null = the server's default-on layers
   coverage: false,

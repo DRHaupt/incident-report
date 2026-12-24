@@ -12,6 +12,7 @@ import * as A from './aprs.js';
 import * as L from './live.js';
 import * as H from './hazmat.js';
 import * as AL from './alerts.js';
+import { initHome, homeBack } from './home.js';
 import { native, platform, serverBase, MAP_ORIGIN, registerMapProtocol, nativeKeepAwake, onBackButton } from './native.js';
 
 const maplibregl = window.maplibregl;
@@ -78,6 +79,7 @@ async function start() {
     if (status?.codeRequired && !status.signedIn) return V.showLogin();
   } catch { /* offline: carry on with whatever is cached */ }
   await loadInfo();
+  if (app.info) initHome();
 }
 
 export async function loadInfo() {
@@ -869,6 +871,8 @@ export async function keepAwake(on) {
 
 /** Android's Back button: one step back in the open panel, then close it. False when nothing is open (the app closes). */
 function goBack() {
+  const home = homeBack();
+  if (home !== null) return home;
   if (!app.panel.isOpen) return false;
   if (app.panel.current?.locked && app.panel.stack.length <= 1) return false;
   app.panel.back();

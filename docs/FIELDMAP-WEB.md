@@ -7,6 +7,27 @@ see [Field Map for iOS and Android](FIELDMAP-MOBILE.md).
 
 ## What it does
 
+Opening the site shows the **Field Toolkit home screen**: tiles for Map, Hazmat, First aid, CPR helper, Incident
+report, Timers, Checklists, Kit tracker, Radio & comms, Location and Team (Team only with an access code). Each tool
+opens full screen; the grid button at the top left of every tool and of the map comes back to the home screen. Each
+tool has its own address (`#map`, `#hazmat`, `#firstaid`, `#cpr`, `#report`, `#timers`, `#checklists`, `#kit`,
+`#radio`, `#location`, `#team`) for bookmarks. **Open on the map instead** (bottom of the home screen) makes the map
+the first screen on that phone.
+
+| Tool | On the phone |
+|---|---|
+| Incident report | The same forms as Incident Report Manager (from its form catalogue, served at `/api/report/forms`). Drafts, required-field check, finger signature, Share / Email / Print or PDF. Report numbers `PREFIX-YEAR-00001`, the prefix set per phone in the report Settings. Reports stay on the phone. |
+| Timers | Stopwatches with "remind every N minutes", countdowns, editable quick timers; shares its list with the first aid guide's timers. Alerts while the site is open. |
+| Checklists | Field Toolkit's checklist templates (served at `/api/toolkit`), with reference, checked-by, progress, notes, share. |
+| Kit tracker | Expiry and service dates with status, share and CSV download; the home tile counts expired and due items. |
+| Radio & comms | Phonetic speller, prowords, METHANE builder, good practice, radio log. |
+| Location | Position in every format with accuracy, copy, Send my location, saved points. |
+
+Reports, checklists, kit, timers, the radio log and saved points are kept in the browser (or installed app) on that
+phone and never sent to the server. The forms, templates and references are kept for use without signal.
+
+The map compared with Windows Field Map:
+
 | | Phone web app | Windows Field Map |
 |---|---|---|
 | Map with GPS position, heading arrow, follow and heading-up | ✓ | ✓ |

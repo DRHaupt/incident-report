@@ -117,7 +117,7 @@ const fromCache = (hit) => new Response(hit.status === 204 ? null : hit.body, { 
 
 const keptOffline = (path) => {
   const p = path.split('?')[0];
-  return p === '/api/info' || p === '/api/erg' || p === '/api/firstaid' || p === '/api/events' || p.startsWith('/api/events/');
+  return p === '/api/info' || p === '/api/erg' || p === '/api/firstaid' || p === '/api/toolkit' || p === '/api/report/forms' || p === '/api/events' || p.startsWith('/api/events/');
 };
 const neverChanges = (path) => path.startsWith('/tiles/') || path.startsWith('/fonts/');
 

@@ -19,8 +19,16 @@
     <!-- The same imagery source list as the Windows app. -->
     <None Include="..\FieldToolkit\Content\erg\erg.json" Link="Content\erg.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\FieldToolkit\Content\firstaid\*.json" LinkBase="Content\firstaid" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\FieldToolkit\Content\checklists\templates.json" Link="Content\checklists.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\FieldToolkit\Content\radio\reference.json" Link="Content\radio.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\FieldMap\Content\imagery-sources.json" Link="Content\imagery-sources.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\FieldMap\Content\live-feeds.json" Link="Content\live-feeds.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Incident Report Manager's report forms, so phones fill in the same forms as the Windows app. -->
+    <Compile Include="..\IncidentReporting\Models\*.cs" Link="IncidentReporting\Models\%(Filename)%(Extension)" />
+    <Compile Include="..\IncidentReporting\Templates\*.cs" Link="IncidentReporting\Templates\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

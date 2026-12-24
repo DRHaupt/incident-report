@@ -2,8 +2,8 @@
 
 # Incident Report Manager, Field Toolkit & Field Map
 
-This repository holds three native Windows desktop applications (C# / WinForms, .NET 8). All work fully
-offline and store their data locally:
+This repository holds three native Windows desktop applications (C# / WinForms, .NET 8), which work fully
+offline and store their data locally, and a web version for phones and tablets:
 
 * **[Incident Report Manager](#incident-report-manager)** records, tracks and prints incident reports.
 * **[Field Toolkit](#field-toolkit)** is a multi-window toolkit for rugged in-vehicle laptops: first aid
@@ -12,9 +12,11 @@ offline and store their data locally:
 * **[Field Map](#field-map)** is an offline, CAD-style map for emergency response in British Columbia and
   Alberta: search, "What's here?", nearest facilities by drive time, turn-by-turn directions, incident
   drawing tools and offline-safe map updates.
-* **[Field Map for phones](docs/FIELDMAP-WEB.md)** is a web version for iPhone and Android, hosted on your own
-  Ubuntu server with the same map data, search, nearest and directions (a separate Linux download on each release).
-  The same screens are also packaged as an **[installed app for iOS and Android](docs/FIELDMAP-MOBILE.md)** (`mobile/`).
+* **[Field Toolkit on the web](#field-toolkit-on-the-web-phones-and-tablets)** puts the toolkit and the map on
+  phones and tablets: a home screen of tools (Map, Hazmat, First aid, CPR, Incident report, Timers, Checklists, Kit
+  tracker, Radio & comms, Location, Team), hosted on your own Ubuntu server with the same map data as Field Map (a
+  separate Linux download on each release). The same screens are also packaged as an
+  **[installed app for iOS and Android](docs/FIELDMAP-MOBILE.md)** (`mobile/`).
 
 The apps share branding, the switchable **Touch Mode** (Ctrl+T), the high-contrast **Daylight** theme
 (Ctrl+D) and the **Night** theme (Ctrl+N) through `src/Shared`, and coordinate/GPS code through
@@ -530,6 +532,96 @@ MapBuilder also runs on Linux; the phone version's server uses it to keep its ow
 | Ctrl+H | Home (launcher) |
 | + / − / arrows | Zoom / pan the map; Ctrl+drag rotates, right-click = press-and-hold |
 | Esc | Close the side panel |
+
+# Field Toolkit on the web (phones and tablets)
+
+The web version runs on your own Ubuntu server (ASP.NET Core, `src/FieldMap.Web`) and opens in Safari or Chrome on
+any phone, tablet or PC. Add it to the Home Screen and it behaves like an app; the same screens are also packaged as
+an installed iOS and Android app (`mobile/`, see [docs/FIELDMAP-MOBILE.md](docs/FIELDMAP-MOBILE.md)). Full details:
+**[docs/FIELDMAP-WEB.md](docs/FIELDMAP-WEB.md)**.
+
+## Home screen
+
+Opening the site shows the **Field Toolkit home screen**: one tile per tool. Tap a tile to open that tool full
+screen; the **grid button** (top left, on every tool and on the map) comes back here. Each tool has its own address
+(`https://your-name/#hazmat`, `#report`, `#timers`…) for bookmarks and Home Screen shortcuts. To open straight on the
+map instead, tap **Open on the map instead** at the bottom of the home screen (**Always open here** turns it back).
+
+| Tile | What it does | Kept where |
+|---|---|---|
+| **Map** | Field Map: GPS position, search (addresses, intersections, highway km, coordinates, MGRS), nearest hospital / fire / AED by drive time, turn-by-turn directions, facility layers, event files, cell coverage, repeaters, live hazards (DriveBC / Alberta 511, wildfires, evacuations, weather alerts), APRS, satellite base map, offline areas | map data on the server; viewed tiles on the phone |
+| **Hazmat** | ERG 2024: UN number, name, placard and guide lookup, all guides, isolation and protective-action zones drawn on the map | works offline once loaded |
+| **First aid** | Step-by-step first aid guide by what's happening, with the same content as Field Toolkit (sources listed on every topic) | works offline once loaded |
+| **CPR helper** | Metronome, compression counter and 30:2 prompts for adult, child and infant CPR | – |
+| **Incident report** | The same 96 report forms as Incident Report Manager (general, injury, vehicle, near miss, security…). Pick a form, fill it in, sign with a finger, check the required fields and mark it submitted. Hand it in by **Share**, **Email**, or **Print / PDF**. Numbers are `PREFIX-YEAR-00001`, with the prefix set per phone under Settings | on the phone |
+| **Timers** | Stopwatches (tourniquet, seizure) with "remind every N minutes", countdowns (1–30 min), quick timers you can edit, "started earlier…". Alerts sound and vibrate while the site is open. The first aid guide's timers appear here too | on the phone |
+| **Checklists** | Vehicle pre-trip, medical kit check and shift handover (the Toolkit's templates), with a reference (call sign), checked-by name, progress, notes and a shareable result | on the phone |
+| **Kit tracker** | Expiry and service dates for kits, medication, AED pads, oxygen and extinguishers, with status (expired / due soon / OK). Share the list or download a CSV. The home screen tile shows how many items need attention | on the phone |
+| **Radio & comms** | Phonetic alphabet with a speller, prowords, METHANE report builder, good practice, and a timestamped radio log you can share | log on the phone |
+| **Location** | Your position in decimal, DMS, deg-min, MGRS and UTM with accuracy and speed; copy any format, **Send my location**, save points, show on the map | points on the phone |
+| **Team** | Team positions with trails and shared incident pins (only shown when the server has an access code) | on the server |
+
+What a tool keeps "on the phone" stays in that browser (or installed app) until it is deleted there: it isn't sent to
+the server. Share or print reports and checklists to hand them in. Checklist templates, the radio reference, the
+report forms, the ERG and the first aid guide come from the server (the same content files as the Windows apps) and
+are kept for use without signal.
+
+## Server: install, start and stop
+
+1. Download `FieldMapWeb-<version>-linux-x64.tar.gz` from the latest release, then:
+
+   ```sh
+   tar xzf FieldMapWeb-*-linux-x64.tar.gz && cd fieldmap-web
+   sudo sh deploy/install.sh            # installs /opt/fieldmap-web, data in /var/lib/fieldmap, settings in /etc/fieldmap-web
+   sudo -u fieldmap /opt/fieldmap-web/mapbuilder/MapBuilder update --region bc --data /var/lib/fieldmap
+   ```
+
+   Running `install.sh` again with a newer download updates it and keeps settings and data. Map data updates run
+   weekly by themselves.
+2. Put it on HTTPS (phones only give GPS to HTTPS sites): a **Cloudflare Tunnel** to `http://localhost:5080` (no
+   ports to open), or Caddy with `deploy/Caddyfile`.
+3. Open `https://your-name/` on a phone, allow location, then **Add to Home Screen** / **Install app**.
+
+Day to day:
+
+```sh
+sudo systemctl start fieldmap-web        # start (also: stop, restart after changing settings)
+sudo systemctl status fieldmap-web       # is it running?
+journalctl -u fieldmap-web -f            # live log
+curl -s http://127.0.0.1:5080/api/status # {"ok":true,"hasData":true,...}
+sudo systemctl status cloudflared        # the tunnel (if you use one)
+```
+
+Settings are in `/etc/fieldmap-web/appsettings.json` (restart after changing them):
+
+| Setting | What it does |
+|---|---|
+| `AccessCode` | Each phone enters it once. Set it whenever the server is on the internet. Also turns on Team. |
+| `AdminCode` | Password for the **Manage** page. Empty: the page is off. |
+| `DataDir` | Where the map data is (default `/var/lib/fieldmap`). |
+
+The full list (APRS, live hazards, imagery, team options) is in [docs/FIELDMAP-WEB.md](docs/FIELDMAP-WEB.md#settings).
+
+## Shared files (Manage page)
+
+AED lists, cell coverage, repeaters and event files are uploaded once on the **Manage page**
+(`https://your-name/manage.html`, or the **Manage shared files** button on the home screen) with the `AdminCode`
+password. Phones see them on the map, and Field Map on Windows PCs downloads them when *Map data → Shared data
+server* is turned on. See [docs/FIELDMAP-WEB.md](docs/FIELDMAP-WEB.md#shared-files-manage-page).
+
+## Developing the web version
+
+```sh
+dotnet run --project tools/MapBuilder -- build-sample --data ./webdata     # small fictitious region
+FIELDMAP_FieldMap__DataDir=./webdata ASPNETCORE_URLS=http://localhost:5077 dotnet run --project src/FieldMap.Web
+dotnet test tests/FieldMap.Web.Tests
+```
+
+The front end is plain JavaScript modules in `src/FieldMap.Web/wwwroot/js` (no build step): `home.js` (home screen
+and routing), `app.js` (map), `report.js`, `timers.js`, `toolkit.js` (checklists, kit, radio, location),
+`hazmat.js`, `firstaid.js`, `team.js`. The report forms come from Incident Report Manager's `Templates` (compiled
+into the server); checklists and the radio reference from `src/FieldToolkit/Content`. When adding a file to
+`wwwroot`, add it to `sw.js` (offline copy) and bump its cache name.
 
 ---
 
