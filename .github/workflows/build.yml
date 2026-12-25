@@ -207,6 +207,9 @@ jobs:
           Get-ChildItem webpkg -Recurse -Filter *.pdb | Remove-Item
           foreach ($f in "server/FieldMap.Web", "server/wwwroot/index.html", "server/wwwroot/vendor/maplibre/maplibre-gl.js", "mapbuilder/MapBuilder", "mapbuilder/regions.json", "deploy/install.sh") {
             if (-not (Test-Path "$root/$f")) { throw "Missing from the web server package: $f" } }
+          # Linux reads these files: Windows line endings break install.sh and the systemd units.
+          Get-ChildItem "$root/deploy" -File | ForEach-Object {
+            if ([IO.File]::ReadAllText($_.FullName).Contains("`r")) { throw "Windows line endings in the web server package: deploy/$($_.Name)" } }
           tar -czf "release/FieldMapWeb-$env:SUITE_VERSION-linux-x64.tar.gz" -C webpkg fieldmap-web
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
           Write-Host "FieldMapWeb package: $([math]::Round((Get-Item release/FieldMapWeb-*.tar.gz).Length / 1MB)) MB"

@@ -1,0 +1,4 @@
+# Shell scripts and Linux server files must keep LF line endings, even when checked out on Windows (CI builds the
+# Ubuntu package on a Windows runner; CRLF breaks install.sh with "set: Illegal option -").
+*.sh text eol=lf
+deploy/** text eol=lf
