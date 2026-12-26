@@ -224,10 +224,24 @@ function queueFit() {
 // includes the browser's own bars, so this only runs in a Home Screen app.
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 let lastWindow = '';
+// iPads (and the iPhone right after a rotation) can report outer* from the previous orientation: portrait width in
+// landscape and the other way round. Trusting that sized the app for the wrong screen: tool pages left a strip of map
+// showing and buttons ended up off screen until a reload. So outer* only counts when it is the same orientation as
+// the viewport and only a strip bigger (the Dynamic Island column is about 60 px).
+const MAX_STRIP = 120;
+function realWindow() {
+  const iw = window.innerWidth, ih = window.innerHeight;
+  if (!standalone) return { w: iw, h: ih };
+  const ow = window.outerWidth, oh = window.outerHeight;
+  const sameShape = ow > 0 && oh > 0 && (ow > oh) === (iw > ih);
+  const w = sameShape && ow - iw > 1 && ow - iw <= MAX_STRIP ? ow : iw;
+  const h = sameShape && oh - ih > 1 && oh - ih <= MAX_STRIP ? oh : ih;
+  return { w, h };
+}
+
 function fitWindow() {
   const root = document.documentElement;
-  const w = standalone ? Math.max(window.innerWidth, window.outerWidth) : window.innerWidth;
-  const h = standalone ? Math.max(window.innerHeight, window.outerHeight) : window.innerHeight;
+  const { w, h } = realWindow();
   const short = w - window.innerWidth > 1 || h - window.innerHeight > 1;
   const key = short ? `${w}x${h}/${window.innerWidth}` : '';
   if (key === lastWindow) return;
@@ -249,11 +263,11 @@ function appSize() {
 
 // Called after a rotation or fold change. Waits for the rotation to settle, then: undoes any scroll the page picked up
 // (the app never scrolls, so a scrolled page leaves a gap under the fixed bars), re-checks the window size and re-fits
-// the map. Runs a second time in case the first came before iOS was done.
+// the map. Runs again later in case the first came before iOS was done.
 let viewportTimers = [];
 function refreshViewport() {
   viewportTimers.forEach(clearTimeout);
-  viewportTimers = [250, 800].map((ms) => setTimeout(() => {
+  viewportTimers = [250, 800, 1600].map((ms) => setTimeout(() => {
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
     lastWindow = '-'; // re-apply even if the numbers look the same
     fitWindow();
