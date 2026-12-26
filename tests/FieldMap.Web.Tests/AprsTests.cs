@@ -95,8 +95,16 @@ public sealed class AprsTests : IClassFixture<ServerFixture>
         Assert.Equal("weather", wx.GetProperty("group").GetString());
 
         // Asking again with the version it has: nothing changed, so no station list.
+        // (Packets still arriving bump the version, so ask until the latest version comes back as unchanged.)
         var version = aprs.GetProperty("version").GetInt32();
-        var again = await client.GetFromJsonAsync<JsonElement>($"/api/aprs?v={version}");
+        JsonElement again = default;
+        for (var i = 0; i < 50; i++)
+        {
+            again = await client.GetFromJsonAsync<JsonElement>($"/api/aprs?v={version}");
+            if (again.TryGetProperty("unchanged", out var u) && u.GetBoolean()) break;
+            version = again.GetProperty("version").GetInt32();
+            await Task.Delay(200);
+        }
         Assert.True(again.GetProperty("unchanged").GetBoolean());
         Assert.False(again.TryGetProperty("stations", out _));
 

@@ -24,6 +24,7 @@ public sealed class SharedTests : IDisposable
         {
             b.UseSetting("FieldMap:DataDir", _fx.DataDir);
             b.UseSetting("FieldMap:AdminCode", AdminCode);
+            b.UseSetting("FieldMap:OnlineAddressLookup", "false"); // tests never call the real geocoders
         });
     }
 

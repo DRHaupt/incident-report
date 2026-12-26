@@ -45,6 +45,12 @@ public sealed class WebOptions
     /// <summary>Largest shared file that can be uploaded on the Manage page, in megabytes (sent in pieces).</summary>
     public int MaxSharedUploadMb { get; set; } = 2048;
 
+    /// <summary>
+    /// AED sites the offline address search can't place are looked up online: BC addresses with the BC Address
+    /// Geocoder, Calgary sites listed by name and street with the City of Calgary's open data. Needs internet.
+    /// </summary>
+    public bool OnlineAddressLookup { get; set; } = true;
+
     /// <summary>Region catalogue used when the Manage page rebuilds the map (the one MapBuilder uses).</summary>
     public string Catalog { get; set; } = "/opt/fieldmap-web/mapbuilder/regions.json";
 

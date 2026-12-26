@@ -132,6 +132,7 @@ works (see the end of step 3).
 | `AccessCode` | When set, each phone must enter this code once. Changing it signs every phone out. Set one whenever the server is reachable from the internet (e.g. through the tunnel), especially with event files. |
 | `AdminCode` | Password for the **Manage** page (`https://your-name/manage.html`), where AED lists, cell coverage, repeaters and event files are uploaded. Empty: the page is off. Use a different password from `AccessCode`. |
 | `MaxSharedUploadMb` | Largest file the Manage page accepts. Default 2048. |
+| `OnlineAddressLookup` | AED sites the offline address search can't place are looked up online: BC addresses with the Province's BC Address Geocoder, Calgary sites listed by name and street with the City of Calgary's open data (schools list, business licences). On by default; `false` keeps AED imports offline. |
 | `Regions` | Only serve these regions, e.g. `["bc"]`. Empty: every installed region. |
 | `EventsDir` | Folder of shared event files. Default `/var/lib/fieldmap/events`. |
 | `AppOrigins` | Lets the [installed iOS and Android apps](FIELDMAP-MOBILE.md) use this server. Default: both apps. `[]` refuses them. |
@@ -277,7 +278,7 @@ Field Map on PCs downloads them when *Map data → Shared data server* is turned
 
 | Kind | Files | What happens |
 |---|---|---|
-| AED lists | CSV, Excel, GeoJSON, KML/KMZ, GPX | Sites with only a street address are placed with the server's offline address search and marked approximate. The ones that can't be placed can be downloaded from the list to fix and upload again. Phones see the change after **Rebuild map data** (on the page) or the next nightly update; PCs at their next check, after their own rebuild. |
+| AED lists | CSV, Excel, GeoJSON, KML/KMZ, GPX | Sites with only a street address are placed with the server's offline address search and marked approximate; the rest are looked up online where possible (BC Address Geocoder for BC, City of Calgary open data for Calgary sites listed by name and street — see `OnlineAddressLookup`). The ones that can't be placed can be downloaded from the list to fix and upload again. Phones see the change after **Rebuild map data** (on the page) or the next nightly update; PCs at their next check, after their own rebuild. |
 | Cell coverage | KML, KMZ, GeoJSON | All the coverage files listed are combined into one layer, clipped to the installed regions. A layer built earlier with `MapBuilder coverage` is replaced at the first upload, so upload the original file here as well. |
 | Repeaters | CSV, or `repeaters.json` from a Field Map PC | Stored per file: uploading the same file name again replaces those repeaters. RepeaterBook exports are refused, and RepeaterBook entries in a `repeaters.json` are left out: RepeaterBook's terms don't allow passing their data on. |
 | Event files | KML, KMZ, GPX, GeoJSON, CSV | First-aid posts, routes, areas. Phones list them under Layers; PCs add them as layers. |

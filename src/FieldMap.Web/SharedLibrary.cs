@@ -23,11 +23,14 @@ public sealed class SharedLibrary
     private readonly Dictionary<string, (long Length, DateTime Stamp, string Hash)> _hashes = new();
     private (string Stamp, byte[] Json, int Count)? _repeaterCache;
 
-    public SharedLibrary(MapHost host, WebOptions options, EventFiles events)
+    private readonly IHttpClientFactory? _http;
+
+    public SharedLibrary(MapHost host, WebOptions options, EventFiles events, IHttpClientFactory? http = null)
     {
         _host = host;
         _options = options;
         _events = events;
+        _http = http;
     }
 
     private RegionStore Store => _host.Store;
@@ -216,11 +219,27 @@ public sealed class SharedLibrary
         log($"{rows.Count:N0} AED sites in {originalName} ({rows.Sum(r => r.Count ?? 1):N0} AEDs). Placing the ones listed by address…");
         var report = AedFile.Locate(rows, snapshot.HasData ? q => snapshot.Search.Search(q, null, 8) : null);
         cancel.ThrowIfCancellationRequested();
-        var placed = rows.Where(r => r.HasPosition).ToList();
-        var notPlaced = rows.Where(r => !r.HasPosition).ToList();
         log($"{report.Given:N0} with coordinates" + (report.FromText > 0 ? $", {report.FromText:N0} from coordinates written in the list" : "") +
             (report.ByAddress > 0 ? $", {report.ByAddress:N0} placed by street address (approximate, shown as such)" : "") +
-            (report.NotPlaced > 0 ? $", {report.NotPlaced:N0} could not be placed" + (snapshot.HasData ? " (address not in the map data, or no house number)" : " (no map data installed to look addresses up)") : "") + ".");
+            (report.NotPlaced > 0 ? $", {report.NotPlaced:N0} not found in the map data" : "") + ".");
+        if (report.NotPlaced > 0 && _options.OnlineAddressLookup && _http != null)
+        {
+            log("Looking the rest up online (BC Address Geocoder, City of Calgary open data)…");
+            var client = _http.CreateClient("geocode");
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldMapWeb/1.0 (+https://github.com/DRHaupt/incident-report)");
+            var online = new AedOnlineLocator(client).LocateAsync(rows, cancel).GetAwaiter().GetResult();
+            if (online.Bc + online.Calgary > 0)
+                log($"Placed online: " + string.Join(", ", new[] { online.Bc > 0 ? $"{online.Bc:N0} with the BC Address Geocoder" : null, online.Calgary > 0 ? $"{online.Calgary:N0} from City of Calgary open data" : null }.Where(x => x != null)) + ".");
+            else if (online.Tried > 0 && online.Problem == null)
+                log("None of them could be placed online with confidence.");
+            if (online.Problem != null)
+                log($"The online lookup stopped: {online.Problem} (does the server have internet?).");
+        }
+        var placed = rows.Where(r => r.HasPosition).ToList();
+        var notPlaced = rows.Where(r => !r.HasPosition).ToList();
+        if (notPlaced.Count > 0)
+            log($"{Plural(notPlaced.Count, "site")} could not be placed" + (snapshot.HasData ? " (address not found, or no house number)." : " (no map data installed to look addresses up)."));
         if (placed.Count == 0)
             throw new InvalidDataException("Nothing could be placed on the map; nothing was imported.");
         var safe = string.Concat(SafeFileName(name).Select(c => c == ' ' ? '_' : c));
