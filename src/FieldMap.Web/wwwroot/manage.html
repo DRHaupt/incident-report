@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Shared files · Field Map</title>
+  <title>Manage server · Field Map</title>
   <meta name="description" content="Upload the AED lists, cell coverage, repeaters and event files this Field Map server shares with phones and PCs.">
   <meta name="theme-color" content="#12161c">
   <meta name="robots" content="noindex">
@@ -48,13 +48,17 @@
     .log { white-space: pre-wrap; font-size: .88rem; color: var(--muted); margin: 4px 0 0; }
     .signin { max-width: 420px; }
     a { color: var(--accent); }
+    .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; flex: 0 0 12px; background: var(--muted); vertical-align: baseline; }
+    .dot.lvl-ok { background: var(--ok); } .dot.lvl-warn { background: #e8a200; } .dot.lvl-bad { background: var(--danger); } .dot.lvl-off { background: transparent; box-shadow: inset 0 0 0 2px var(--muted); }
+    ul.status li { align-items: flex-start; } ul.status .dot { margin-top: 6px; }
+    details { margin-top: 12px; } summary { cursor: pointer; min-height: 32px; font-weight: 600; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <h1>Shared files</h1>
+      <h1>Manage server</h1>
       <a class="btn" href="./">Open the map</a>
       <button id="signout" type="button" hidden>Sign out</button>
     </header>

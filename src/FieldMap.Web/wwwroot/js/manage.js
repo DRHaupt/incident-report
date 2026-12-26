@@ -104,7 +104,55 @@ function render() {
   const busy = status.busy;
   root.replaceChildren(
     h('p', { class: 'muted' }, 'Everything here is shared: phones see it on the map, and Field Map on PCs downloads it when “Use files from the shared data server” is turned on (Map data window). Changes go one at a time; the log at the bottom shows what happened.'),
-    aedCard(lib), coverageCard(lib), repeaterCard(lib), eventCard(lib), rebuildCard(lib, busy), jobsCard());
+    healthEl, aedCard(lib), coverageCard(lib), repeaterCard(lib), eventCard(lib), rebuildCard(lib, busy), jobsCard());
+  if (!healthTimer) loadHealth();
+}
+
+// ------------------------------------------------------------------ server status
+
+// One card, kept across re-renders and refreshed on its own every 30 seconds.
+const healthEl = h('div', { class: 'card status-card' }, h('h2', {}, 'Server status'), h('p', { class: 'muted' }, 'Checking…'));
+let healthTimer = null;
+let healthOpen = { feeds: false, problems: false };
+const LEVEL = { ok: 'Working', warn: 'Check', bad: 'Problem', off: 'Off' };
+
+async function loadHealth() {
+  clearTimeout(healthTimer);
+  try {
+    showHealth(await call('GET', '/api/admin/health'));
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) { healthTimer = null; return; }
+    healthEl.replaceChildren(h('h2', {}, 'Server status'), h('p', { class: 'err' }, `Couldn’t read the status: ${e.message}`));
+  }
+  healthTimer = setTimeout(loadHealth, document.visibilityState === 'hidden' ? 120000 : 30000);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && healthTimer) loadHealth(); });
+
+function dot(level) {
+  return h('span', { class: `dot lvl-${level}`, title: LEVEL[level] ?? level, 'aria-label': LEVEL[level] ?? level });
+}
+
+function toggleList(key, label, items) {
+  const d = h('details', { open: healthOpen[key] || undefined }, h('summary', {}, label), items);
+  d.addEventListener('toggle', () => { healthOpen[key] = d.open; });
+  return d;
+}
+
+function showHealth(s) {
+  const summary = s.overall === 'ok' ? 'Everything is working.' : s.overall === 'warn' ? 'Working, with something to check.' : 'Something needs attention.';
+  const rows = s.parts.map((p) => h('li', {}, dot(p.level),
+    h('div', { class: 'grow' }, h('strong', {}, p.name), ' – ', p.text, p.detail ? h('div', { class: 'muted' }, p.detail) : null)));
+  healthEl.replaceChildren(
+    h('h2', {}, dot(s.overall), ' Server status'),
+    h('p', { class: 'muted' }, `${summary} Checked ${new Date(s.checkedUtc).toLocaleTimeString([], { timeStyle: 'short' })}.`),
+    h('ul', { class: 'items status' }, rows),
+    s.feeds.length ? toggleList('feeds', `Live feeds (${s.feeds.length})`,
+      h('ul', { class: 'items status' }, s.feeds.map((f) => h('li', {}, dot(f.level), h('div', { class: 'grow' }, h('strong', {}, f.name), ' – ', f.text))))) : null,
+    toggleList('problems', `Latest warnings and errors (${s.problems.length})`, s.problems.length
+      ? h('ul', { class: 'items status' }, s.problems.map((p) => h('li', {}, dot(p.level === 'error' ? 'bad' : 'warn'),
+        h('div', { class: 'grow' }, h('span', { class: 'muted' }, `${when(p.time)} · ${p.source}`), h('div', {}, p.message)))))
+      : h('p', { class: 'muted' }, 'None since the server started.')),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: loadHealth }, 'Check again')));
 }
 
 function itemList(items, line) {

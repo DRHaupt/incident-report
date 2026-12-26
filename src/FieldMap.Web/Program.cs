@@ -10,6 +10,8 @@ if (!Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")) 
 var builder = WebApplication.CreateBuilder(args);
 // One line per live-feed fetch is enough (LiveHub logs failures); the HTTP client would add four.
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
+var recentProblems = new RecentProblems();
+builder.Logging.AddProvider(recentProblems);
 builder.Configuration.AddJsonFile("/etc/fieldmap-web/appsettings.json", optional: true, reloadOnChange: false);
 builder.Configuration.AddEnvironmentVariables("FIELDMAP_");
 
@@ -21,6 +23,8 @@ builder.Services.AddSingleton<AccessGate>();
 builder.Services.AddSingleton<AdminGate>();
 builder.Services.AddSingleton<SharedLibrary>();
 builder.Services.AddSingleton<SharedJobs>();
+builder.Services.AddSingleton(recentProblems);
+builder.Services.AddSingleton<UpdateTimerStatus>();
 builder.Services.AddSingleton<ImageryProxy>();
 builder.Services.AddSingleton<Team>();
 builder.Services.AddSingleton<AprsHub>();
@@ -111,6 +115,7 @@ LiveApi.Map(app);
 HazmatApi.Map(app);
 FirstAidApi.Map(app);
 SharedApi.Map(app);
+ServerStatus.Map(app);
 ToolkitApi.Map(app);
 app.Services.GetRequiredService<MapHost>(); // load the data at start-up, not on the first request
 app.Run();

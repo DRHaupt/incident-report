@@ -56,6 +56,12 @@ public sealed class LiveHub : BackgroundService
     public bool Enabled => _options.Enabled;
     public IReadOnlyList<LiveFeedDefinition> Feeds => _feeds;
 
+    /// <summary>The latest result of every feed (for the Manage page's status panel).</summary>
+    public Dictionary<string, LiveResult> Results()
+    {
+        lock (_lock) return new Dictionary<string, LiveResult>(_results);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         if (!_options.Enabled || _feeds.Count == 0)
@@ -73,7 +79,9 @@ public sealed class LiveHub : BackgroundService
                 catch (Exception ex) { r = _service.Cached(f, ex.Message); } // e.g. the cache folder isn't writable: one bad feed mustn't stop the rest
                 Store(r);
                 due[f.Id] = DateTime.UtcNow + TimeSpan.FromMinutes(Math.Max(2, f.RefreshMinutes));
-                if (r.Error != null) _log.LogWarning("Live feed {Feed}: {Error} (using the copy from {Fetched:u})", f.Id, r.Error, r.FetchedUtc);
+                if (f.NeedsKey && string.IsNullOrWhiteSpace(f.Key)) { } // not set up: the status panel says so, no warning every few minutes
+                else if (r.Error != null && r.FetchedUtc == default) _log.LogWarning("Live feed {Feed}: {Error} (no saved copy yet)", f.Id, r.Error);
+                else if (r.Error != null) _log.LogWarning("Live feed {Feed}: {Error} (using the copy from {Fetched:u})", f.Id, r.Error, r.FetchedUtc);
                 else _log.LogDebug("Live feed {Feed}: {Count} items", f.Id, r.Items.Count);
             }
             // The regions decide what's kept; follow a newly installed one.

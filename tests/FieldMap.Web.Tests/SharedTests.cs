@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -210,5 +211,50 @@ public sealed class SharedTests : IDisposable
 
         var bad = await WaitForJob(http, await Upload(http, SharedKinds.Repeaters, "other.json", "{\"nope\": 1}", "&type=own"));
         Assert.Equal("failed", bad.GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task The_status_panel_needs_the_admin_password_and_reports_each_part()
+    {
+        var anonymous = _factory.CreateClient();
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await anonymous.GetAsync("/api/admin/health")).StatusCode);
+
+        var http = await AdminClient();
+        var health = await http.GetFromJsonAsync<JsonElement>("/api/admin/health");
+        Assert.Contains(health.GetProperty("overall").GetString(), new[] { "ok", "warn", "bad" });
+        var parts = health.GetProperty("parts").EnumerateArray().ToDictionary(p => p.GetProperty("id").GetString()!, p => p);
+        foreach (var id in new[] { "server", "disk", "maps", "update", "live", "aprs", "log" })
+            Assert.True(parts.ContainsKey(id), id);
+        Assert.Equal("off", parts["aprs"].GetProperty("level").GetString()); // APRS-IS is off by default
+        Assert.StartsWith("Version", parts["server"].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public void Systemd_times_are_read_in_utc_or_local_time()
+    {
+        Assert.Equal(new DateTime(2026, 12, 20, 11, 47, 12, DateTimeKind.Utc), UpdateTimerStatus.Time("Sun 2026-12-20 11:47:12 UTC"));
+        Assert.Null(UpdateTimerStatus.Time("n/a"));
+        Assert.Null(UpdateTimerStatus.Time(""));
+        var parsed = UpdateTimerStatus.Parse("Result=success\nActiveState=inactive\nExecMainStartTimestamp=Sun 2026-12-20 11:47:12 UTC\n");
+        Assert.Equal("success", parsed["Result"]);
+        Assert.Equal("Sun 2026-12-20 11:47:12 UTC", parsed["ExecMainStartTimestamp"]);
+    }
+
+    [Fact]
+    public void Recent_problems_keep_only_warnings_and_errors_newest_first()
+    {
+        var problems = new RecentProblems();
+        var log = problems.CreateLogger("FieldMap.Web.LiveHub");
+        log.LogInformation("fine");
+        log.LogWarning("Live feed {Feed}: {Error}", "drivebc", "timed out");
+        log.LogError(new InvalidOperationException("boom"), "Import failed");
+        var list = problems.Snapshot();
+        Assert.Equal(2, list.Count);
+        Assert.Equal("error", list[0].Level);
+        Assert.Equal("Import failed (InvalidOperationException: boom)", list[0].Message);
+        Assert.Equal("LiveHub", list[1].Source);
+        Assert.Equal("Live feed drivebc: timed out", list[1].Message);
+        for (var i = 0; i < 100; i++) log.LogWarning("w{I}", i);
+        Assert.Equal(RecentProblems.Keep, problems.Snapshot().Count);
     }
 }
