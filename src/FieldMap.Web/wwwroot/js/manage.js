@@ -107,8 +107,12 @@ function removeButton(kind, id, what) {
   }, 'Remove');
 }
 
+// Safari on iPhone and iPad greys out files whose type it doesn't know (.kml, .kmz, .geojson, .gpx) when the picker is
+// limited to a list of types, so there the picker allows any file; the server checks the type anyway.
+const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 function uploadControls(kind, accept, options = () => ({}), extra = []) {
-  const input = h('input', { type: 'file', accept, hidden: true });
+  const input = h('input', { type: 'file', accept: iOS ? null : accept, hidden: true });
   const up = uploads.get(kind);
   const progress = up ? h('div', {}, h('progress', { max: up.total, value: up.sent }), h('p', { class: 'muted' }, `Sending ${up.name}: ${size(up.sent)} of ${size(up.total)}`)) : null;
   input.addEventListener('change', async () => {
