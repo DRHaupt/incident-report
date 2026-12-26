@@ -257,4 +257,24 @@ public sealed class SharedTests : IDisposable
         for (var i = 0; i < 100; i++) log.LogWarning("w{I}", i);
         Assert.Equal(RecentProblems.Keep, problems.Snapshot().Count);
     }
+
+    [Fact]
+    public async Task AEDs_carry_their_parsed_opening_hours()
+    {
+        var http = _factory.CreateClient();
+        var school = await FindAed(http, "Elementary school AED");
+        var hours = school.GetProperty("hours");
+        Assert.Equal("Mo-Fr 08:00-16:00", hours.GetProperty("text").GetString());
+        Assert.False(hours.GetProperty("always").GetBoolean());
+        Assert.Equal(5, hours.GetProperty("week").GetArrayLength());
+        Assert.Equal(480, hours.GetProperty("week")[0][0].GetInt32());
+        var hospital = await FindAed(http, "Hospital main entrance AED");
+        Assert.True(hospital.GetProperty("hours").GetProperty("always").GetBoolean());
+    }
+
+    private static async Task<JsonElement> FindAed(HttpClient http, string name)
+    {
+        var res = await http.GetFromJsonAsync<JsonElement>("/api/nearest?layer=aed&lat=57.4&lon=-125.9&count=25");
+        return res.GetProperty("items").EnumerateArray().First(p => p.GetProperty("name").GetString() == name);
+    }
 }

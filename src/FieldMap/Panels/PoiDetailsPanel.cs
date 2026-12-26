@@ -29,8 +29,19 @@ public sealed class PoiDetailsPanel : SidePanel
         Line("AEDs at this site", p.GetValueOrDefault("aed_count"));
         if (p.GetValueOrDefault("location_method") is { Length: > 0 } method)
             AddText($"Position from the {method} – approximate; the list had no coordinates.", FontRole.Bold, Brand.Danger);
-        Line("Access", p.GetValueOrDefault("access"));
-        Line("Hours", p.GetValueOrDefault("opening_hours"));
+        var hours = Core.Data.OpeningHours.ForPlace(p);
+        if (hours != null)
+        {
+            // Open or closed by this PC's clock: a closed building likely means a locked AED.
+            var open = hours.IsOpen(DateTime.Now);
+            AddText((open ? "● " : "○ ") + hours.Describe(DateTime.Now) + (open || poi.Layer != LayerCatalog.Aed ? "" : " – the AED may be locked inside"),
+                FontRole.Bold, open ? Brand.Success : Brand.Danger);
+            Line("Hours", hours.Text);
+        }
+        else
+            Line("Hours", p.GetValueOrDefault("opening_hours"));
+        if (hours == null || p.GetValueOrDefault("access") != hours.Text)
+            Line("Access", p.GetValueOrDefault("access"));
         Line("Phone", p.GetValueOrDefault("phone") ?? p.GetValueOrDefault("contact:phone"));
         Line("Operator", p.GetValueOrDefault("operator"));
         Line("Indoor", p.GetValueOrDefault("indoor"));

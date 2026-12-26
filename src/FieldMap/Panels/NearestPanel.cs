@@ -137,9 +137,11 @@ public sealed class NearestPanel : SidePanel
                     var r = row;
                     var detail = $"{Instructions.FormatDuration(r.Seconds)} drive · {Instructions.FormatDistance(r.Meters)}" +
                                  (r.WalkSeconds is { } ws ? $" · walk {Instructions.FormatDuration(ws)}" : "") +
-                                 $" · {Instructions.FormatDistance(r.Straight)} straight";
+                                 $" · {Instructions.FormatDistance(r.Straight)} straight" +
+                                 (Core.Data.OpeningHours.ForPlace(r.Poi.Props) is { } hours ? (hours.IsOpen(DateTime.Now) ? (hours.Always ? " · 24/7" : " · open now") : " · CLOSED NOW, may be locked") : "");
+                    var closed = Core.Data.OpeningHours.ForPlace(r.Poi.Props) is { } h && !h.IsOpen(DateTime.Now);
                     AddRow($"{n++}. {r.Poi.DisplayName}", detail, () => Map.ShowPanel(new DirectionsPanel(Map, _fixedOrigin, r.Poi.Point, r.Poi.DisplayName)),
-                        Color.FromArgb(unchecked((int)layer.Color)));
+                        closed ? Brand.Muted : Color.FromArgb(unchecked((int)layer.Color)));
                 }
                 if (rows.Count == 0)
                     AddText("None of them can be reached by road from here with this vehicle.", FontRole.Bold, Brand.Danger);
@@ -161,6 +163,7 @@ public sealed class NearestPanel : SidePanel
         var n = 1;
         foreach (var r in rows)
             lines.Add($"{n++}. {r.Poi.DisplayName} – {Instructions.FormatDuration(r.Seconds)}, {Instructions.FormatDistance(r.Meters)}" +
+                      (Core.Data.OpeningHours.ForPlace(r.Poi.Props) is { } hours && !hours.IsOpen(DateTime.Now) ? " (closed now)" : "") +
                       (r.WalkSeconds is { } w ? $", walk {Instructions.FormatDuration(w)}" : "") + $" – {CoordinateFormat.Decimal(r.Poi.Lat, r.Poi.Lon)}");
         if (layer.Id == LayerCatalog.Aed)
             lines.Add("AED locations may be out of date - confirm.");

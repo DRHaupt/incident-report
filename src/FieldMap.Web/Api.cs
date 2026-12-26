@@ -351,12 +351,17 @@ public static class Api
         props = p.Props,
         source = p.Source,
         lastVerified = p.LastVerified,
+        hours = HoursJson(p.Props),
         warning = LayerCatalog.Find(p.Layer)?.Warning,
         distance = from is { } f ? Math.Round(f.DistanceTo(p.Point)) : (double?)null,
         driveSeconds = driveSeconds is { } d ? Math.Round(d) : (double?)null,
         driveMeters = driveMeters is { } m ? Math.Round(m) : (double?)null,
         coords = Coords(p.Point)
     };
+
+    /// <summary>Parsed opening hours (weekly periods); the phone decides open or closed with its own clock.</summary>
+    private static object? HoursJson(IReadOnlyDictionary<string, string> props) =>
+        Core.Data.OpeningHours.ForPlace(props) is { } h ? new { text = h.Text, always = h.Always, week = h.Ranges.Select(r => new[] { r.Start, r.End }) } : null;
 
     internal static bool TryPoint(string? s, out GeoPoint p)
     {

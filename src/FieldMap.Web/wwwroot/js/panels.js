@@ -14,6 +14,7 @@ import { liveLayerSection } from './live.js';
 import { hazmatView, loadErg, looksLikeUnNumber, searchErg, materialRow } from './hazmat.js';
 import { sendMyLocation, startSos, cancelSos, isSosActive } from './alerts.js';
 import { firstAidView } from './firstaid.js';
+import { isOpen, describe } from './hours.js';
 
 const PROFILES = [
   { id: 'car', label: 'Car' }, { id: 'emergency', label: 'Emergency' }, { id: 'truck', label: 'Truck' }, { id: 'walking', label: 'Walk' }
@@ -201,9 +202,14 @@ export async function openPoi(id, { push = false } = {}) {
   const lines = [];
   const phone = props.phone || props['contact:phone'];
   if (props.address || props['addr:full']) lines.push(props.address || props['addr:full']);
-  if (props.opening_hours) lines.push('Hours: ' + props.opening_hours);
+  if (p.hours) {
+    // Open or closed by this phone's clock: a closed building likely means a locked AED.
+    const open = isOpen(p.hours);
+    lines.push(h('strong', { class: open ? 'hours-open' : 'hours-closed' }, (open ? '● ' : '○ ') + describe(p.hours) + (open || p.layer !== 'aed' ? '' : ' – the AED may be locked inside')));
+    lines.push('Hours: ' + p.hours.text);
+  } else if (props.opening_hours) lines.push('Hours: ' + props.opening_hours);
   if (props.operator) lines.push('Operator: ' + props.operator);
-  if (props.access) lines.push('Access: ' + props.access);
+  if (props.access && props.access !== p.hours?.text) lines.push('Access: ' + props.access);
   if (props.description) lines.push(props.description);
   if (props.location || props.level) lines.push(['Location: ' + (props.location || ''), props.level ? `level ${props.level}` : ''].filter(Boolean).join(', '));
   if (phone) lines.push(h('a', { class: 'btn', href: `tel:${phone.replace(/[^\d+]/g, '')}` }, icon('phone'), phone));
@@ -329,8 +335,9 @@ function nearestListView(layerId) {
             res.warning ? note(res.warning, 'warn') : null,
             !res.byDriveTime ? note('Straight-line distance (no road route from here).', 'muted') : null,
             ...res.items.map((p) => row({
-              title: p.name, badge: l?.glyph, color: l?.color,
-              detail: [p.kindLabel, p.driveSeconds != null ? C.formatDuration(p.driveSeconds) + ' drive' : null].filter(Boolean).join(' · '),
+              title: p.name, badge: l?.glyph, color: p.hours && !isOpen(p.hours) ? '#868e96' : l?.color,
+              detail: [p.kindLabel, p.driveSeconds != null ? C.formatDuration(p.driveSeconds) + ' drive' : null,
+                p.hours ? (isOpen(p.hours) ? (p.hours.always ? '24/7' : 'open now') : 'CLOSED now – may be locked') : null].filter(Boolean).join(' · '),
               right: `${C.formatDistance(p.driveMeters ?? p.distance)}`,
               onClick: () => openPoi(p.id, { push: true })
             })),
