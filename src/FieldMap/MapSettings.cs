@@ -42,6 +42,10 @@ public sealed class MapSettings : ILocationSettings
     public bool ShowDrawings { get; set; } = true;
     public bool ShowLiveData { get; set; } = true;
 
+    // Alerts panel: how far around you (km, 0 = everything), and a notice when a serious new one comes in.
+    public int AlertRadiusKm { get; set; } = 100;
+    public bool AlertNotify { get; set; } = true;
+
     // Radio
     public bool ShowRepeaters { get; set; } = true;
     /// <summary>Estimated-range rings around repeaters.</summary>

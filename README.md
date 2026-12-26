@@ -380,6 +380,12 @@ forest-service roads, avalanche/rockfall areas, highway km markers and exits. Op
 connected; cached, labelled "LIVE DATA – fetched hh:mm"): DriveBC and Alberta 511 events, BC Wildfire
 perimeters, BC evacuation orders/alerts, ECCC weather alerts.
 
+**Alerts** (toolbar): the live hazards and APRS bulletins around you in one list, most serious then nearest, the
+same as the Alerts page on phones. APRS emergency beacons at the top; pick the distance (25–250 km or all) and a
+category; open one for its details, *Show on the map*, directions or a copy for dispatch. The button turns red with
+a count while evacuation orders/alerts or red/orange weather warnings are within your distance, and new ones show in
+the status bar (and are spoken when spoken directions are on).
+
 ## Radio: repeaters, predicted coverage and cell coverage
 
 * **Repeaters** on the map (Layers → Radio and cell coverage, or *Repeaters…*), coloured by kind: our own, event
@@ -433,7 +439,9 @@ perimeters, BC evacuation orders/alerts, ECCC weather alerts.
 ## Nearest facilities and directions
 
 * **Nearest-N** from your position or any point: AEDs, hospitals with ED, fire halls…, sorted by **drive time**
-  (one search, not straight-line), with walking time for AEDs. Copy the list for dispatch.
+  (one search, not straight-line), with walking time for AEDs. Copy the list for dispatch. AEDs with opening hours
+  (OpenStreetMap opening_hours, or an hours column in an AED list) say *open now* or *CLOSED NOW, may be locked*
+  by the PC's clock, greyed when closed; hours it can't read are shown as written, never guessed.
 * **Directions** offline: car, emergency vehicle, large truck/trailer (height/weight/length checked against
   tagged limits), walking. Alternatives, route warnings (seasonal/FSR roads, gates, gravel, ferries), step
   list, copy as text, GPX export. **Turn-by-turn** with a large next-turn banner, distance/ETA remaining,

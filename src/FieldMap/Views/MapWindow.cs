@@ -71,6 +71,8 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
         void SyncEventItems() => eventItems.Visible = AppServices.Overlays.Layers.Count > 0;
         AppServices.Overlays.Changed += (_, _) => { if (!IsDisposed) BeginInvoke(SyncEventItems); };
         toolbar.Controls.Add(eventItems);
+        _alertsButton = ToolButton("Alerts", ButtonStyle.Secondary, () => ShowPanel(new AlertsPanel(this)));
+        toolbar.Controls.Add(_alertsButton);
         toolbar.Controls.Add(ToolButton("More ▾", ButtonStyle.Secondary, ShowMoreMenu));
 
         // Overlay buttons on the map (big, for gloves).
@@ -138,6 +140,8 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
         AppServices.Aprs.EmergencyHeard += OnAprsEmergency;
         AppServices.Aprs.MessageReceived += OnAprsMessage;
         AppServices.Aprs.MessagesChanged += OnAprsStatus;
+        AppServices.Aprs.MessagesChanged += OnAlertSources;
+        AppServices.Live.Changed += OnAlertSources;
         AppServices.Imagery.Changed += OnImageryChanged;
         FormClosed += (_, _) =>
         {
@@ -148,6 +152,8 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
             AppServices.Aprs.EmergencyHeard -= OnAprsEmergency;
             AppServices.Aprs.MessageReceived -= OnAprsMessage;
             AppServices.Aprs.MessagesChanged -= OnAprsStatus;
+            AppServices.Aprs.MessagesChanged -= OnAlertSources;
+            AppServices.Live.Changed -= OnAlertSources;
             AppServices.Imagery.Changed -= OnImageryChanged;
             AppServices.Location.Changed -= OnLocationChanged;
             if (_locationAcquired)
@@ -160,6 +166,7 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
             AppServices.Location.Acquire();
             _locationAcquired = true;
             OnLocationChanged(null, EventArgs.Empty);
+            CheckAlerts();
             LayoutOverlay();
             ShowStartupMessages();
         };
@@ -400,6 +407,7 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Import map file (KML, KMZ, GPX, GeoJSON, CSV)…", null, (_, _) => ChooseMapFiles());
         menu.Items.Add("Event items (everything in the imported files)", null, (_, _) => ShowPanel(new EventItemsPanel(this)));
+        menu.Items.Add("Alerts (live hazards, APRS bulletins)", null, (_, _) => ShowPanel(new AlertsPanel(this)));
         menu.Items.Add("APRS stations", null, (_, _) => ShowPanel(new AprsPanel(this)));
         menu.Items.Add("APRS messages", null, (_, _) => ShowPanel(new AprsMessagesPanel(this)));
         menu.Items.Add("APRS settings…", null, (_, _) => { using var d = new AprsSettingsDialog(); d.ShowDialog(this); });
@@ -727,6 +735,8 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
 
     private void OnClock(object? sender, EventArgs e)
     {
+        if (DateTime.UtcNow - _alertsChecked > TimeSpan.FromSeconds(60))
+            CheckAlerts();
         var fix = Fix;
         var stale = fix != null && DateTime.UtcNow - fix.TimestampUtc > LocationService.StaleAfter;
         if (stale != _map.FixStale)
@@ -908,6 +918,7 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
     private void OnAprsEmergency(object? sender, Core.Aprs.AprsStation station)
     {
         UpdateAprsStatus();
+        CheckAlerts();
         _map.Invalidate();
         // Speak once, from the first map window.
         if (_voice && FirstMapWindow)
@@ -920,6 +931,65 @@ public sealed class MapWindow : ToolWindow, IAcceptsState
     {
         LayoutOverlay();
         UpdateStatus();
+        _map.Invalidate();
+    }
+
+    // ------------------------------------------------------------------ alerts
+
+    private Button _alertsButton = null!;
+    private DateTime _alertsChecked;
+    private bool _alertsQueued;
+
+    private void OnAlertSources(object? sender, EventArgs e)
+    {
+        if (_alertsQueued || IsDisposed || !IsHandleCreated)
+            return;
+        _alertsQueued = true;
+        BeginInvoke(() =>
+        {
+            _alertsQueued = false;
+            if (!IsDisposed)
+                CheckAlerts();
+        });
+    }
+
+    /// <summary>The toolbar button shows how many serious alerts are around (red when any); new ones get a notice.</summary>
+    private void CheckAlerts()
+    {
+        _alertsChecked = DateTime.UtcNow;
+        var entries = Services.AlertWatch.Current(MyPositionOrCenter);
+        var emergencies = AppServices.Aprs.ActiveEmergencies.Count;
+        var urgent = entries.Count(a => a.Urgent) + emergencies;
+        _alertsButton.Text = urgent > 0 ? $"⚠ Alerts {urgent}" : "Alerts";
+        Ui.SetSelected(_alertsButton, urgent > 0, ButtonStyle.Danger, ButtonStyle.Secondary);
+        // One window gives the notice (the list of what's been seen is shared).
+        if (!FirstMapWindow)
+            return;
+        var fresh = Services.AlertWatch.TakeNew(entries);
+        if (fresh.Count == 0 || !AppServices.Settings.AlertNotify)
+            return;
+        var first = fresh[0];
+        Flash(fresh.Count == 1 ? $"⚠ New alert: {first.Title}" : $"⚠ {fresh.Count} new alerts – open Alerts");
+        if (_voice)
+            AppServices.Speech.Say(fresh.Count == 1 ? $"New {Core.Live.AlertList.Label(first.Category).ToLowerInvariant()}: {first.Title}" : $"{fresh.Count} new alerts.");
+    }
+
+    /// <summary>Shows a live alert on the map: its whole area, or the point, with a marker.</summary>
+    public void ShowAlertArea(GeoBounds? area, GeoPoint marker)
+    {
+        if (!AppServices.Settings.ShowLiveData)
+        {
+            AppServices.Settings.ShowLiveData = true;
+            AppServices.Settings.Save();
+        }
+        if (area is { IsEmpty: false } b)
+        {
+            SetFollowing(false);
+            _map.ZoomToFit(b.Expand(300));
+        }
+        else
+            CenterOn(marker, Math.Max(_map.Zoom, 13));
+        _map.Marker = marker;
         _map.Invalidate();
     }
 

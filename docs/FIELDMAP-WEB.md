@@ -273,6 +273,11 @@ Field Map on PCs downloads them when *Map data → Shared data server* is turned
    `sudo systemctl restart fieldmap-web`.
 2. Open `https://your-name/manage.html` (or on a phone: More → **Manage shared files**). Sign in with the access code
    (if there is one), then the admin password.
+
+The page opens with **Server status**, refreshed every 30 seconds: version and uptime, disk space, map data age,
+the weekly map update's last result and next run (read from systemd), each live feed, APRS-IS, and the latest
+warnings and errors the server logged since it started. Green is working, yellow is worth a look, red needs
+attention, a hollow circle is turned off. It answers most of what `journalctl` would.
 3. Upload a file under its kind. Large files go up in 16 MB pieces, so the Cloudflare tunnel's 100 MB limit doesn't
    matter. Each upload is processed in turn; *Recent changes* shows what happened.
 
@@ -355,6 +360,8 @@ journalctl -u fieldmap-update -n 100     # how the last data update went
 - **"Location is off for this site"**: on iPhone, Settings → Privacy & Security → Location Services → Safari
   Websites → While Using. The site must be HTTPS.
 - **Blank map**: the server has no data yet (step 2), or the phone can't reach it.
+- **After rotating an iPad or phone the map shows beside a tool page, or buttons are missing**: fixed in v0.1.11x;
+  update the server, then close and reopen the Home Screen app once so it loads the new version.
 - **Screen keeps locking while driving**: More → Keep the screen on. On iPhone this works best from the Home Screen icon.
 
 ## How it's built
