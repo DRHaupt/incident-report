@@ -360,7 +360,7 @@ journalctl -u fieldmap-update -n 100     # how the last data update went
 - **"Location is off for this site"**: on iPhone, Settings → Privacy & Security → Location Services → Safari
   Websites → While Using. The site must be HTTPS.
 - **Blank map**: the server has no data yet (step 2), or the phone can't reach it.
-- **After rotating an iPad or phone the map shows beside a tool page, or buttons are missing**: fixed in v0.1.11x;
+- **After rotating an iPad or phone the map shows beside a tool page, or buttons are missing**: fixed in v0.1.115;
   update the server, then close and reopen the Home Screen app once so it loads the new version.
 - **Screen keeps locking while driving**: More → Keep the screen on. On iPhone this works best from the Home Screen icon.
 
