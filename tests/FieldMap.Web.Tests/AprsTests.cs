@@ -53,6 +53,12 @@ public sealed class AprsTests : IClassFixture<ServerFixture>
             await writer.WriteLineAsync("VE7ABC-9>APRS,TCPIP*,qAC,T2TEST:!5724.36N/12554.18W>090/030Moving to the fair");
             await writer.WriteLineAsync("VE7WX>APRS,TCPIP*:@120000z5724.00N/12554.00W_180/005g010t045Weather");
             await writer.WriteLineAsync("VE7XYZ>APRS,TCPIP*:>status only, no position");
+            // Mic-E, message bits 000 = EMERGENCY, at 57°42.36'N 125°54.18'W.
+            await writer.WriteLineAsync("VE7SOS-7>574RSV,TCPIP*:`5R.lD&>/Help");
+            // Bulletins: one from a station heard in the area (kept), one from a station never heard (left out).
+            await writer.WriteLineAsync("VE7ABC-9>APRS,TCPIP*::BLN1FAIR :Fair parking moved to lot B");
+            await writer.WriteLineAsync("VE7ABC-9>APRS,TCPIP*::BLN1FAIR :Fair parking moved to lot B");
+            await writer.WriteLineAsync("W1FAR>APRS,TCPIP*::BLN2     :Not from around here");
             await Task.Delay(TimeSpan.FromSeconds(20)); // stay connected while the test reads
         });
 
@@ -68,19 +74,19 @@ public sealed class AprsTests : IClassFixture<ServerFixture>
         for (var i = 0; i < 50; i++)
         {
             aprs = await client.GetFromJsonAsync<JsonElement>("/api/aprs");
-            if (aprs.TryGetProperty("stations", out var s) && s.GetArrayLength() >= 2) break;
+            if (aprs.TryGetProperty("stations", out var s) && s.GetArrayLength() >= 3) break;
             await Task.Delay(200);
         }
 
         Assert.NotNull(login);
         Assert.StartsWith("user FMWEB", login);
         Assert.Contains(" pass -1 ", login);               // receive-only, never a real passcode
-        Assert.Matches(@"filter a/[\d.]+/-[\d.]+/[\d.]+/-[\d.]+$", login); // the sample region's box
+        Assert.Matches(@"filter a/[\d.]+/-[\d.]+/[\d.]+/-[\d.]+ g/BLN\*/NWS\*$", login); // the sample region's box, and bulletins
 
         Assert.True(aprs.GetProperty("enabled").GetBoolean());
         Assert.Equal("connected", aprs.GetProperty("status").GetProperty("state").GetString());
         var stations = aprs.GetProperty("stations").EnumerateArray().ToList();
-        Assert.Equal(2, stations.Count); // the status-only station has no position
+        Assert.Equal(3, stations.Count); // the status-only station has no position
         var car = stations.Single(s => s.GetProperty("key").GetString() == "VE7ABC-9");
         Assert.Equal("vehicle", car.GetProperty("group").GetString());
         Assert.Equal(57.406, car.GetProperty("lat").GetDouble(), 3);
@@ -96,6 +102,25 @@ public sealed class AprsTests : IClassFixture<ServerFixture>
 
         var info = await client.GetFromJsonAsync<JsonElement>("/api/info");
         Assert.True(info.GetProperty("aprs").GetBoolean());
+
+        // The Alerts page: the emergency station, and only the bulletin from a station in the area (sent twice).
+        JsonElement alerts = default;
+        for (var i = 0; i < 50; i++)
+        {
+            alerts = await client.GetFromJsonAsync<JsonElement>("/api/aprs/alerts");
+            if (alerts.GetProperty("bulletins").EnumerateArray().Any(b => b.GetProperty("count").GetInt32() == 2)) break;
+            await Task.Delay(200);
+        }
+        Assert.True(alerts.GetProperty("enabled").GetBoolean());
+        var em = Assert.Single(alerts.GetProperty("emergencies").EnumerateArray());
+        Assert.Equal("VE7SOS-7", em.GetProperty("key").GetString());
+        Assert.Equal(57.706, em.GetProperty("lat").GetDouble(), 3);
+        Assert.Equal(-125.903, em.GetProperty("lon").GetDouble(), 3);
+        var bln = Assert.Single(alerts.GetProperty("bulletins").EnumerateArray());
+        Assert.Equal("BLN1FAIR", bln.GetProperty("to").GetString());
+        Assert.Equal("VE7ABC-9", bln.GetProperty("from").GetString());
+        Assert.Equal("Fair parking moved to lot B", bln.GetProperty("text").GetString());
+        Assert.Equal(2, bln.GetProperty("count").GetInt32());
         listener.Stop();
     }
 }

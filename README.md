@@ -550,6 +550,7 @@ map instead, tap **Open on the map instead** at the bottom of the home screen (*
 | Tile | What it does | Kept where |
 |---|---|---|
 | **Map** | Field Map: GPS position, search (addresses, intersections, highway km, coordinates, MGRS), nearest hospital / fire / AED by drive time, turn-by-turn directions, facility layers, event files, cell coverage, repeaters, live hazards (DriveBC / Alberta 511, wildfires, evacuations, weather alerts), APRS, satellite base map, offline areas | map data on the server; viewed tiles on the phone |
+| **Alerts** | Everything happening around you in one list, most serious and nearest first: evacuation orders and alerts, Environment Canada weather warnings, wildfires, DriveBC / Alberta 511 road events, APRS bulletins and announcements from stations in the area, and emergencies (team SOS, APRS emergency beacons). Choose the distance (25–250 km or all) and filter by kind; tap an item to see it on the map. New evacuation orders, red and orange warnings and bulletins nearby buzz and show a notice while the site is open | on the server |
 | **Hazmat** | ERG 2024: UN number, name, placard and guide lookup, all guides, isolation and protective-action zones drawn on the map | works offline once loaded |
 | **First aid** | Step-by-step first aid guide by what's happening, with the same content as Field Toolkit (sources listed on every topic) | works offline once loaded |
 | **CPR helper** | Metronome, compression counter and 30:2 prompts for adult, child and infant CPR | – |

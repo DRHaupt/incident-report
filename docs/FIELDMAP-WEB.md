@@ -10,12 +10,13 @@ see [Field Map for iOS and Android](FIELDMAP-MOBILE.md).
 Opening the site shows the **Field Toolkit home screen**: tiles for Map, Hazmat, First aid, CPR helper, Incident
 report, Timers, Checklists, Kit tracker, Radio & comms, Location and Team (Team only with an access code). Each tool
 opens full screen; the grid button at the top left of every tool and of the map comes back to the home screen. Each
-tool has its own address (`#map`, `#hazmat`, `#firstaid`, `#cpr`, `#report`, `#timers`, `#checklists`, `#kit`,
+tool has its own address (`#map`, `#alerts`, `#hazmat`, `#firstaid`, `#cpr`, `#report`, `#timers`, `#checklists`, `#kit`,
 `#radio`, `#location`, `#team`) for bookmarks. **Open on the map instead** (bottom of the home screen) makes the map
 the first screen on that phone.
 
 | Tool | On the phone |
 |---|---|
+| Alerts | One list of evacuation orders and alerts, weather warnings, wildfires, road events (the live hazards below), APRS bulletins (BLN…, NWS…) from stations heard in the area, and emergencies (team SOS, APRS emergency beacons), most serious and nearest first, within a distance you choose. Tap one to see it on the map. New urgent items nearby buzz while the site is open (Notify me). APRS bulletins need APRS turned on (see APRS stations). |
 | Incident report | The same forms as Incident Report Manager (from its form catalogue, served at `/api/report/forms`). Drafts, required-field check, finger signature, Share / Email / Print or PDF. Report numbers `PREFIX-YEAR-00001`, the prefix set per phone in the report Settings. Reports stay on the phone. |
 | Timers | Stopwatches with "remind every N minutes", countdowns, editable quick timers; shares its list with the first aid guide's timers. Alerts while the site is open. |
 | Checklists | Field Toolkit's checklist templates (served at `/api/toolkit`), with reference, checked-by, progress, notes, share. |
@@ -253,6 +254,13 @@ of a generated `FMWEB####` name), `ExtraFilter` (more APRS-IS filter terms, e.g.
 heard for longer are left off the map, default 60) and `TrackMinutes` (60). `journalctl -u fieldmap-web` shows the
 connection and the filter in use. On the phones: Layers → APRS stations (on by default) shows the connection status and
 turns the layer off; tap a station for its details and a link to aprs.fi.
+
+**Bulletins** (messages to `BLN…`, such as net announcements, and `NWS…` weather bulletins) are also collected and listed
+on the **Alerts** page with the sender's distance. The server asks APRS-IS for all bulletins (`g/BLN*/NWS*` is added to
+the filter) and keeps only those from stations it has heard with a position inside the installed regions. `Bulletins`
+(default `true`) turns this off, and `BulletinHours` (default 24) sets how long one stays listed after it was last
+heard. Stations reporting an emergency appear on the Alerts page and as a banner on every phone, even with the APRS
+layer turned off.
 
 ## Shared files (Manage page)
 

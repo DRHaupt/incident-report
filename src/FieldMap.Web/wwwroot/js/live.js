@@ -43,6 +43,7 @@ async function poll() {
       state.data = { type: 'FeatureCollection', features: d.features ?? [] };
       state.byId = new Map(state.data.features.map((f) => [f.properties.id, f]));
       draw();
+      if (app.panel?.current?.alertList) app.panel.refresh();
     }
   } catch (e) {
     if (e.name === 'AuthRequired') return;

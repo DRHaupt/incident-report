@@ -21,6 +21,9 @@ const myDevice = () => app.settings.teamDevice;
 const fromHere = (lat, lon) => (app.pos ? `${C.formatDistance(C.distance([app.pos.lon, app.pos.lat], [lon, lat]))} ${C.compass(C.bearing([app.pos.lon, app.pos.lat], [lon, lat]))}` : '');
 const ago = (s) => (s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`);
 
+/** The emergencies known right now (for the Alerts page). */
+export const activeAlerts = () => ({ team: teamAlerts, aprs: aprsAlerts });
+
 /** Called by team.js with the alerts from each poll. */
 export function updateTeamAlerts(list) {
   teamAlerts = (list ?? []).filter((a) => a.device !== myDevice());
@@ -59,6 +62,8 @@ function render() {
   const key = shown.map((x) => x.textContent).join('\n');
   if (key !== lastShown) { lastShown = key; set(el, ...shown); }
   el.hidden = shown.length === 0;
+  // Tool pages and the home screen move their content down below the banners instead of hiding it under them.
+  requestAnimationFrame(() => document.body.style.setProperty('--alerts-h', el.hidden ? '0px' : `${el.offsetHeight + 8}px`));
   // New alerts buzz and beep once.
   const fresh = [...teamAlerts.map((a) => `team:${a.device}:${a.started}`), ...aprsAlerts.map((s) => `aprs:${s.key}:${s.heard?.slice(0, 13)}`)]
     .filter((k) => !dismissed.has(k) && !announced.has(k));

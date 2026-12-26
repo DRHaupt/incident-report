@@ -22,7 +22,16 @@ public sealed class AprsIsOptions
 
     /// <summary>How much of a moving station's track the phones get.</summary>
     public int TrackMinutes { get; set; } = 60;
+
+    /// <summary>Also listen for bulletins and announcements (BLN…, NWS…) sent by stations in the area.</summary>
+    public bool Bulletins { get; set; } = true;
+
+    /// <summary>How long a bulletin stays in the Alerts list after it was last heard.</summary>
+    public int BulletinHours { get; set; } = 24;
 }
+
+/// <summary>An APRS bulletin heard on APRS-IS (one entry per sender, addressee and text).</summary>
+public sealed record AprsBulletin(string From, string To, string Text, DateTime FirstUtc, DateTime LastUtc, int Count);
 
 /// <summary>
 /// Listens to APRS-IS, receive-only, for the area of the installed map regions, and keeps the latest state of every
@@ -62,7 +71,75 @@ public sealed class AprsHub : BackgroundService
         return string.Join(' ', terms);
     }
 
-    private string CurrentFilter() => AreaFilter(_host.Current.Regions.Select(r => r.Bounds), _options.ExtraFilter);
+    /// <summary>
+    /// The full filter: the area, plus bulletins ("g/BLN*/NWS*") when there is an area. Bulletins come from anywhere;
+    /// only those whose sender was heard with a position inside the regions are kept (see <see cref="Bulletins"/>).
+    /// </summary>
+    private string CurrentFilter()
+    {
+        var area = AreaFilter(_host.Current.Regions.Select(r => r.Bounds), _options.ExtraFilter);
+        return area.Length > 0 && _options.Bulletins ? area + " g/BLN*/NWS*" : area;
+    }
+
+    public static bool IsBulletin(string? addressee) =>
+        addressee != null && (addressee.StartsWith("BLN", StringComparison.OrdinalIgnoreCase) || addressee.StartsWith("NWS", StringComparison.OrdinalIgnoreCase));
+
+    private readonly List<AprsBulletin> _bulletins = new();
+    private int _bulletinVersion;
+
+    /// <summary>Remembers a bulletin; the same sender, addressee and text again only updates the time and count.</summary>
+    public void AddBulletin(string from, string to, string text, DateTime nowUtc)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return;
+        lock (_bulletins)
+        {
+            var i = _bulletins.FindIndex(b => b.From.Equals(from, StringComparison.OrdinalIgnoreCase) && b.To.Equals(to, StringComparison.OrdinalIgnoreCase) && b.Text == text);
+            if (i >= 0) _bulletins[i] = _bulletins[i] with { LastUtc = nowUtc, Count = _bulletins[i].Count + 1 };
+            else _bulletins.Add(new AprsBulletin(from.ToUpperInvariant(), to.ToUpperInvariant(), text, nowUtc, nowUtc, 1));
+            _bulletins.RemoveAll(b => nowUtc - b.LastUtc > TimeSpan.FromHours(Math.Max(1, _options.BulletinHours)));
+            if (_bulletins.Count > 500) _bulletins.RemoveRange(0, _bulletins.Count - 500);
+            _bulletinVersion++;
+        }
+    }
+
+    /// <summary>
+    /// Bulletins from stations with a known position inside the installed regions, newest first, with that position.
+    /// </summary>
+    public List<object> Bulletins(DateTime nowUtc)
+    {
+        List<AprsBulletin> list;
+        lock (_bulletins) list = _bulletins.Where(b => nowUtc - b.LastUtc <= TimeSpan.FromHours(Math.Max(1, _options.BulletinHours))).ToList();
+        var regions = _host.Current.Regions.Select(r => r.Bounds).ToList();
+        var result = new List<object>();
+        foreach (var b in list.OrderByDescending(b => b.LastUtc))
+        {
+            var st = Tracker.Find(b.From);
+            if (st is not { HasPosition: true }) continue;
+            if (regions.Count > 0 && !regions.Any(r => st.Lat >= r.MinLat && st.Lat <= r.MaxLat && st.Lon >= r.MinLon && st.Lon <= r.MaxLon)) continue;
+            result.Add(new
+            {
+                from = b.From, to = b.To, text = b.Text, first = b.FirstUtc, last = b.LastUtc, count = b.Count,
+                lat = Math.Round(st.Lat!.Value, 5), lon = Math.Round(st.Lon!.Value, 5),
+                ageSeconds = Math.Round((nowUtc - b.LastUtc).TotalSeconds)
+            });
+        }
+        return result;
+    }
+
+    /// <summary>Stations reporting an emergency (Mic-E "EMERGENCY") heard within ShowMinutes.</summary>
+    public List<object> Emergencies(DateTime nowUtc)
+    {
+        var cutoff = nowUtc - TimeSpan.FromMinutes(Math.Max(1, _options.ShowMinutes));
+        return Tracker.Snapshot().Where(s => s.Emergency && s.HasPosition && s.LastHeardUtc >= cutoff)
+            .OrderByDescending(s => s.LastHeardUtc)
+            .Select(s => (object)new
+            {
+                key = s.Key, emergency = true, lat = Math.Round(s.Lat!.Value, 5), lon = Math.Round(s.Lon!.Value, 5),
+                micE = s.MicEMessage, comment = s.Comment, status = s.Status, heard = s.LastHeardUtc,
+                ageSeconds = Math.Round((nowUtc - s.LastHeardUtc).TotalSeconds)
+            }).ToList();
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -74,7 +151,14 @@ public sealed class AprsHub : BackgroundService
         _client = new AprsIsClient(_options.Server.Trim(), _options.Port, login, "-1", filter, "FieldMapWeb", typeof(AprsHub).Assembly.GetName().Version?.ToString(3) ?? "1");
         _client.PacketReceived += (_, line) =>
         {
-            try { Tracker.Process(AprsParser.Parse(line), AprsVia.Internet, DateTime.UtcNow); }
+            try
+            {
+                var packet = AprsParser.Parse(line);
+                var now = DateTime.UtcNow;
+                Tracker.Process(packet, AprsVia.Internet, now);
+                if (packet.Type == AprsPacketType.Message && IsBulletin(packet.Addressee) && packet.MessageText is { } text)
+                    AddBulletin(packet.Source, packet.Addressee!, text, now);
+            }
             catch (Exception ex) { _log.LogDebug(ex, "APRS packet skipped: {Line}", line); }
         };
         var lastState = "";
@@ -191,6 +275,23 @@ public static class AprsApi
             return v == version
                 ? Results.Json(new { enabled = true, version, unchanged = true, status })
                 : Results.Json(new { enabled = true, version, status, showMinutes = hub.Options.ShowMinutes, stations });
+        });
+
+        // For the Alerts page: bulletins from stations in the area and stations reporting an emergency. Small, so
+        // phones poll it whether or not the APRS layer is on.
+        app.MapGet("/api/aprs/alerts", (AprsHub hub) =>
+        {
+            if (!hub.Enabled)
+                return Results.Json(new { enabled = false });
+            var now = DateTime.UtcNow;
+            return Results.Json(new
+            {
+                enabled = true,
+                state = hub.State.ToString().ToLowerInvariant(),
+                bulletinsOn = hub.Options.Bulletins,
+                bulletins = hub.Bulletins(now),
+                emergencies = hub.Emergencies(now)
+            });
         });
     }
 }

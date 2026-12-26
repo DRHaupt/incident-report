@@ -13,6 +13,7 @@ import * as L from './live.js';
 import * as H from './hazmat.js';
 import * as AL from './alerts.js';
 import { initHome, homeBack } from './home.js';
+import { startAlertList } from './alertlist.js';
 import { native, platform, serverBase, MAP_ORIGIN, registerMapProtocol, nativeKeepAwake, onBackButton } from './native.js';
 
 const maplibregl = window.maplibregl;
@@ -113,6 +114,7 @@ export async function loadInfo() {
   T.startTeam();
   A.startAprs();
   L.startLive();
+  startAlertList();
   if (app.settings.keepAwake) keepAwake(true);
 }
 

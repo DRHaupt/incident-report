@@ -10,6 +10,7 @@ import { firstAidView, cprView, loadFirstAid } from './firstaid.js';
 import { teamView } from './team.js';
 import { reportView, reportCounts } from './report.js';
 import { timersView, timerSummary, startTimerAlerts } from './timers.js';
+import { alertListView, alertCounts } from './alertlist.js';
 import { checklistsView, kitView, kitSummary, radioView, locationView } from './toolkit.js';
 
 const S = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -23,6 +24,7 @@ const ICON = {
   checklists: S('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/>'),
   kit: S('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>'),
   radio: S('<rect x="5" y="8" width="14" height="13" rx="2"/><path d="M9 8 15 3M9 13h6M9 17h2"/><circle cx="15" cy="17" r="1"/>'),
+  alerts: S('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
   location: S('<circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/>'),
   team: S('<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20a6 6 0 0 1 12 0M14 20a4.5 4.5 0 0 1 7-3.7"/>')
 };
@@ -43,6 +45,7 @@ function withFirstAid(make) {
 
 export const TOOLS = [
   { id: 'map', title: 'Map', detail: 'Search, nearest, directions, layers', color: '#1c7ed6' },
+  { id: 'alerts', title: 'Alerts', detail: 'Evacuations, weather, fires, roads, APRS', color: '#d9480f', view: alertListView, badge: () => { const c = alertCounts(); return c.urgent ? { text: c.urgent, label: `${c.urgent} urgent` } : c.total ? { text: c.total, cls: 'warn', label: `${c.total} nearby` } : null; } },
   { id: 'hazmat', title: 'Hazmat', detail: 'UN number, placard, ERG guide and zones', color: '#e67700', view: hazmatView },
   { id: 'firstaid', title: 'First aid', detail: 'Step-by-step help by what’s happening', color: '#2b8a3e', view: firstAidView },
   { id: 'cpr', title: 'CPR helper', detail: 'Metronome, counter, 30:2 prompts', color: '#c92a2a', view: () => withFirstAid(() => cprView('adult')) },

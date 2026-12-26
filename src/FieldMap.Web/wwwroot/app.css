@@ -484,3 +484,20 @@ table.ref th { color: var(--muted); font-size: 12px; text-transform: uppercase; 
 table.ref td:first-child { font-weight: 700; white-space: nowrap; }
 .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .tfield input:disabled, .tfield select:disabled, .tfield textarea:disabled, .choices input:disabled + * { opacity: .75; }
+
+/* Alerts page */
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.chip { border: 1px solid var(--line); background: var(--btn); color: var(--text); border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 14px; font-weight: 600; min-height: 36px; }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.alert-row { align-items: flex-start; }
+.alert-row .badge { margin-top: 2px; }
+.alert-row .row-title { white-space: normal; }
+.alert-desc { white-space: normal; margin-top: 2px; }
+.alert-top .row-title { color: var(--danger); }
+.alert-faint { opacity: .6; }
+
+/* Emergency banners on the home screen and tool pages: a strip at the top that pushes the content down. */
+body.home-open #alerts { top: calc(var(--safe-t) + 8px); left: calc(var(--safe-l) + 12px); right: calc(var(--island-r) + 12px); }
+body.home-open #home { padding-top: calc(var(--safe-t) + 12px + var(--alerts-h, 0px)); }
+body.tool-open #alerts { z-index: 13; top: calc(var(--safe-t) + 60px); left: calc(var(--safe-l) + 12px); right: calc(var(--island-r) + 12px); max-width: 736px; margin: 0 auto; }
+body.tool-open #panel .panel-body { padding-top: calc(10px + var(--alerts-h, 0px)); }

@@ -1,14 +1,14 @@
 // Keeps Field Map usable with a weak or no signal: the app itself and every map tile seen (or saved with
 // "Save this area") are kept on the phone. Search, nearest and directions still need the server.
 
-const APP = 'fieldmap-app-v2';
+const APP = 'fieldmap-app-v3';
 const TILES = 'fieldmap-tiles-v1';
 const MAX_TILES = 12000;
 
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/panels.js', 'js/team.js', 'js/aprs.js', 'js/live.js', 'js/hazmat.js', 'js/alerts.js', 'js/firstaid.js',
-  'js/home.js', 'js/report.js', 'js/timers.js', 'js/toolkit.js',
+  'js/home.js', 'js/alertlist.js', 'js/report.js', 'js/timers.js', 'js/toolkit.js',
   'js/ui.js', 'js/api.js', 'js/native.js', 'js/store.js', 'js/style.js', 'js/coords.js',
   'vendor/maplibre/maplibre-gl.js', 'vendor/maplibre/maplibre-gl.css',
   'icons/icon-192.png', 'icons/apple-touch-icon.png'
