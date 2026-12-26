@@ -106,6 +106,7 @@ public static partial class SharedApi
             Directory.CreateDirectory(folder);
             var ready = Path.Combine(folder, name);
             File.Move(part, ready, overwrite: true);
+            var bytes = new FileInfo(ready).Length; // before queueing: the job deletes the file when it's done
             var source = q["source"].ToString();
             var repeaterKind = q["type"].ToString().ToLowerInvariant() switch
             {
@@ -130,6 +131,7 @@ public static partial class SharedApi
                     try { Directory.Delete(folder, true); } catch (IOException) { }
                 }
             });
+            app.Logger.LogInformation("Shared file received: {Kind} {Name} ({Bytes:N0} bytes), job {Job}", kind, name, bytes, job);
             return Results.Json(new { ok = true, job });
         }).WithChunkSizeLimit();
 

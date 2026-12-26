@@ -25,11 +25,26 @@ const n = (count, one, many = one + 's') => `${count.toLocaleString()} ${count =
 const when = (s) => s ? new Date(s).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
 async function call(method, url, body, raw) {
-  const res = await fetch(url, {
-    method, credentials: 'same-origin',
-    headers: raw ? { 'Content-Type': 'application/octet-stream' } : body !== undefined ? { 'Content-Type': 'application/json' } : {},
-    body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined)
-  });
+  // A request that never finishes (a dropped connection, a proxy holding it) shows as an error instead of
+  // "Sending…" for ever. Upload pieces get longer: 16 MB on a slow phone connection takes a while.
+  const abort = new AbortController();
+  const limit = setTimeout(() => abort.abort(), raw ? 180000 : 30000);
+  let res;
+  try {
+    // A file piece is read into memory first: Safari can stall sending a slice of a file picked from iCloud Drive.
+    const payload = raw ? await raw.arrayBuffer() : body !== undefined ? JSON.stringify(body) : undefined;
+    res = await fetch(url, {
+      method, credentials: 'same-origin', signal: abort.signal,
+      headers: raw ? { 'Content-Type': 'application/octet-stream' } : body !== undefined ? { 'Content-Type': 'application/json' } : {},
+      body: payload
+    });
+  } catch (e) {
+    const err = new Error(e.name === 'AbortError' ? 'No answer from the server (timed out). Check the connection and try again.' : `Couldn’t reach the server (${e.message}).`);
+    err.status = 0;
+    throw err;
+  } finally {
+    clearTimeout(limit);
+  }
   let data = null;
   try { data = await res.json(); } catch { /* not JSON */ }
   if (!res.ok) {
@@ -211,7 +226,7 @@ async function upload(kind, file, options) {
       for (let attempt = 1; ; attempt++) {
         try { await call('POST', url, undefined, piece); break; }
         catch (e) {
-          if (attempt >= 3 || (e.status && e.status < 500 && e.status !== 408)) throw e;
+          if (attempt >= 3 || (e.status && e.status < 500 && e.status !== 408)) throw e; // status 0: no answer, try again
           await new Promise((r) => setTimeout(r, 1500 * attempt));
         }
       }

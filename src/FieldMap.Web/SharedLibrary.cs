@@ -295,7 +295,12 @@ public sealed class SharedLibrary
         if (originalName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
             // Field Map's own repeaters.json (copied from a PC). RepeaterBook entries are left out.
-            var all = JsonSerializer.Deserialize<List<Repeater>>(File.ReadAllText(file)) ?? throw new InvalidDataException("The file isn't a Field Map repeater list.");
+            // Read with the PC's own store, so its file layout ({"items": [...]}, camelCase names) is understood.
+            List<Repeater> all;
+            try { all = new RepeaterStore(file).All.ToList(); }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw new InvalidDataException("The file isn't a Field Map repeaters.json."); }
+            if (all.Count == 0)
+                throw new InvalidDataException("No repeaters in this file. Upload repeaters.json from Field Map on a PC, or a CSV.");
             var rb = all.Count(r => r.Source == RepeaterSource.RepeaterBook);
             list = all.Where(r => r.Source != RepeaterSource.RepeaterBook).ToList();
             if (rb > 0)

@@ -191,4 +191,23 @@ public sealed class SharedTests : IDisposable
         res = await http.PostAsync($"/api/admin/upload?id={id}&index=0&total=2&kind=events&name=a.kml", new ByteArrayContent(new byte[10]));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
+
+    [Fact]
+    public async Task A_repeaters_json_from_a_PC_is_read_and_RepeaterBook_entries_are_left_out()
+    {
+        var http = await AdminClient();
+        // The layout Field Map on a PC saves: {"items": [...]}, camelCase, sources as text.
+        const string json = """
+            { "items": [
+              { "id": "a1", "source": "own", "sourceName": "Our list", "name": "Hilltop", "callSign": "VE7AAA", "lat": 57.41, "lon": -125.9, "outputMHz": 146.94, "inputMHz": 146.34, "tone": "127.3", "mode": "FM" },
+              { "id": "b2", "source": "repeaterBook", "sourceName": "RepeaterBook British Columbia", "name": "Elsewhere", "callSign": "VE7BBB", "lat": 57.42, "lon": -125.91, "outputMHz": 147.0, "inputMHz": 147.6, "tone": "", "mode": "FM" }
+            ] }
+            """;
+        var job = await WaitForJob(http, await Upload(http, SharedKinds.Repeaters, "repeaters.json", json, "&type=own"));
+        Assert.Equal("done", job.GetProperty("state").GetString());
+        Assert.Contains("1 RepeaterBook entries were left out", Log(job));
+
+        var bad = await WaitForJob(http, await Upload(http, SharedKinds.Repeaters, "other.json", "{\"nope\": 1}", "&type=own"));
+        Assert.Equal("failed", bad.GetProperty("state").GetString());
+    }
 }
